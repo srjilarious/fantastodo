@@ -3,22 +3,32 @@ defmodule Fantastodo.Todos do
   Lists, sections and items.
 
   Every function takes the current `Fantastodo.Accounts.Scope` first and only
-  touches data that scope may access. The web UI and the future JSON API both
-  go through here, so access rules live in one place (`lists_query/1`).
+  touches data that scope may access. The web UI and the JSON API both go
+  through here, so access rules live in one place: `lists_query/1` for
+  reading, `role/2` for writing.
+
+  Access: a user sees their own lists plus lists shared with them
+  (`Fantastodo.Sharing.ListShare`) and everything under those. Owners and
+  `:edit` members change items and sections; only the owner changes the
+  list itself (name, kind, nesting, sharing). A write without the right
+  role raises `Fantastodo.Todos.ForbiddenError` (HTTP 403); the UI hides
+  those controls, so it only happens to hand-made requests.
 
   Changes are broadcast on PubSub so every open view stays in sync:
 
     * `"list:<id>"` gets `{:list_changed, list_id}` when a list's sections or
       items change.
     * `"lists:<user_id>"` gets `:lists_changed` when the user's list tree
-      (names, nesting, order, open counts) changes.
+      (names, nesting, order, open counts) changes. Members of a shared list
+      get it too.
   """
   import Ecto.Query, warn: false
 
   alias Ecto.Multi
-  alias Fantastodo.Accounts.Scope
-  alias Fantastodo.Repo
-  alias Fantastodo.Todos.{Item, ItemEvent, List, Section}
+  alias Fantastodo.Accounts.{Scope, User}
+  alias Fantastodo.{Recurrence, Reminders, Repo}
+  alias Fantastodo.Sharing.ListShare
+  alias Fantastodo.Todos.{ForbiddenError, Item, ItemEvent, List, Section}
 
   ## PubSub
 
@@ -27,21 +37,102 @@ defmodule Fantastodo.Todos do
   def subscribe_lists(%Scope{user: user}),
     do: Phoenix.PubSub.subscribe(Fantastodo.PubSub, "lists:#{user.id}")
 
-  defp broadcast_list(%List{id: id, user_id: user_id}) do
+  defp broadcast_list(%List{id: id} = list) do
     Phoenix.PubSub.broadcast(Fantastodo.PubSub, "list:#{id}", {:list_changed, id})
     # Open counts in the sidebar change with most item changes.
-    broadcast_lists(user_id)
+    Enum.each(member_ids(list), &broadcast_lists/1)
   end
 
   defp broadcast_lists(user_id) do
     Phoenix.PubSub.broadcast(Fantastodo.PubSub, "lists:#{user_id}", :lists_changed)
   end
 
+  # The owner plus everyone with a share on the list or a list above it.
+  defp member_ids(%List{} = list) do
+    ancestors = ancestor_ids(list)
+
+    shared =
+      Repo.all(from s in ListShare, where: s.list_id in ^ancestors, select: s.user_id)
+
+    Enum.uniq([list.user_id | shared])
+  end
+
+  # The list's id and the ids of every list above it.
+  defp ancestor_ids(%List{} = list) do
+    parents =
+      Repo.all(from l in List, where: l.user_id == ^list.user_id, select: {l.id, l.parent_id})
+      |> Map.new()
+
+    Stream.iterate(list.id, &Map.get(parents, &1))
+    |> Enum.take_while(&(&1 != nil))
+    |> Enum.take(100)
+  end
+
+  ## Access
+
+  @doc """
+  Lists shared with the scope's user, with their sub-lists:
+  `%{list_id => :view | :edit}`. Overlapping shares give the stronger role.
+  """
+  def shared_access(%Scope{user: user}) do
+    shares =
+      Repo.all(from s in ListShare, where: s.user_id == ^user.id, select: {s.list_id, s.role})
+
+    if shares == [] do
+      %{}
+    else
+      root_ids = Enum.map(shares, &elem(&1, 0))
+
+      owner_ids =
+        Repo.all(from l in List, where: l.id in ^root_ids, distinct: true, select: l.user_id)
+
+      by_parent =
+        Repo.all(
+          from l in List,
+            where: l.user_id in ^owner_ids and is_nil(l.archived_at),
+            select: {l.parent_id, l.id}
+        )
+        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+      for {root_id, role} <- shares,
+          list_id <- [root_id | collect_descendants(by_parent, root_id)],
+          reduce: %{} do
+        acc -> Map.update(acc, list_id, role, &stronger_role(&1, role))
+      end
+    end
+  end
+
+  defp stronger_role(:edit, _), do: :edit
+  defp stronger_role(_, role), do: role
+
+  @doc "The scope's role on a list: `:owner`, `:edit`, `:view`, or nil."
+  def role(%Scope{user: user} = scope, %List{} = list) do
+    if list.user_id == user.id, do: :owner, else: Map.get(shared_access(scope), list.id)
+  end
+
+  @doc "Whether the scope may change the list's items and sections."
+  def can_edit?(scope, list), do: role(scope, list) in [:owner, :edit]
+
+  defp authorize_edit!(scope, list) do
+    if not can_edit?(scope, list), do: raise(ForbiddenError, "You can only view this list.")
+    list
+  end
+
+  defp authorize_owner!(scope, list) do
+    if role(scope, list) != :owner,
+      do: raise(ForbiddenError, "Only the list's owner can do that.")
+
+    list
+  end
+
   ## Lists
 
-  # Lists the scope may see. M3 widens this to lists shared with the user.
-  defp lists_query(%Scope{user: user}) do
-    from l in List, where: l.user_id == ^user.id and is_nil(l.archived_at)
+  # Lists the scope may see: their own, plus shared ones.
+  defp lists_query(%Scope{user: user} = scope) do
+    shared_ids = scope |> shared_access() |> Map.keys()
+
+    from l in List,
+      where: (l.user_id == ^user.id or l.id in ^shared_ids) and is_nil(l.archived_at)
   end
 
   defp accessible_list_ids(scope), do: from(l in lists_query(scope), select: l.id)
@@ -53,7 +144,7 @@ defmodule Fantastodo.Todos do
 
   @doc "Returns the user's Inbox list, creating it the first time."
   def get_or_create_inbox(%Scope{user: user} = scope) do
-    case Repo.one(from l in lists_query(scope), where: l.inbox) do
+    case Repo.one(from l in lists_query(scope), where: l.inbox and l.user_id == ^user.id) do
       %List{} = list ->
         list
 
@@ -64,22 +155,45 @@ defmodule Fantastodo.Todos do
           conflict_target: {:unsafe_fragment, "(user_id) WHERE inbox"}
         )
 
-        Repo.one!(from l in lists_query(scope), where: l.inbox)
+        Repo.one!(from l in lists_query(scope), where: l.inbox and l.user_id == ^user.id)
     end
   end
 
   @doc """
-  Returns the list tree as nested maps, ordered by position:
+  Returns the user's own list tree as nested maps, ordered by position:
   `[%{list: %List{}, children: [...]}]`. The Inbox comes first.
   """
-  def list_tree(%Scope{} = scope) do
+  def list_tree(%Scope{user: user} = scope) do
     lists =
       Repo.all(
-        from l in lists_query(scope), order_by: [desc: l.inbox, asc: l.position, asc: l.name]
+        from l in lists_query(scope),
+          where: l.user_id == ^user.id,
+          order_by: [desc: l.inbox, asc: l.position, asc: l.name]
       )
 
     by_parent = Enum.group_by(lists, & &1.parent_id)
     build_tree(by_parent, nil)
+  end
+
+  @doc """
+  Lists shared with the user, as trees like `list_tree/1`. The roots are
+  the shared lists themselves, by name.
+  """
+  def shared_tree(%Scope{user: user} = scope) do
+    lists =
+      Repo.all(
+        from l in lists_query(scope),
+          where: l.user_id != ^user.id,
+          order_by: [asc: l.position, asc: l.name]
+      )
+
+    ids = MapSet.new(lists, & &1.id)
+    {roots, children} = Enum.split_with(lists, &(not MapSet.member?(ids, &1.parent_id)))
+    by_parent = Enum.group_by(children, & &1.parent_id)
+
+    roots
+    |> Enum.sort_by(&String.downcase(&1.name))
+    |> Enum.map(fn list -> %{list: list, children: build_tree(by_parent, list.id)} end)
   end
 
   defp build_tree(by_parent, parent_id) do
@@ -104,7 +218,7 @@ defmodule Fantastodo.Todos do
 
   @doc "Creates a list at the end of its siblings. `parent_id` may be nil."
   def create_list(%Scope{user: user} = scope, attrs, parent_id \\ nil) do
-    if parent_id, do: get_list!(scope, parent_id)
+    if parent_id, do: authorize_owner!(scope, get_list!(scope, parent_id))
 
     position = next_position(from(l in List, where: l.user_id == ^user.id), :parent_id, parent_id)
 
@@ -115,7 +229,7 @@ defmodule Fantastodo.Todos do
   end
 
   def update_list(%Scope{} = scope, %List{} = list, attrs) do
-    list = get_list!(scope, list.id)
+    list = authorize_owner!(scope, get_list!(scope, list.id))
 
     list
     |> List.changeset(attrs)
@@ -127,7 +241,7 @@ defmodule Fantastodo.Todos do
 
   @doc "Deletes a list with its sub-lists, sections and items. The Inbox can't be deleted."
   def delete_list(%Scope{} = scope, %List{} = list) do
-    list = get_list!(scope, list.id)
+    list = authorize_owner!(scope, get_list!(scope, list.id))
 
     if list.inbox do
       {:error, :inbox}
@@ -138,7 +252,7 @@ defmodule Fantastodo.Todos do
   end
 
   def toggle_list_collapsed(%Scope{} = scope, list_id) do
-    list = get_list!(scope, list_id)
+    list = authorize_owner!(scope, get_list!(scope, list_id))
 
     list
     |> Ecto.Changeset.change(collapsed: !list.collapsed)
@@ -152,8 +266,8 @@ defmodule Fantastodo.Todos do
   descendants, and the Inbox stays at the top level.
   """
   def move_list(%Scope{} = scope, %List{} = list, parent_id, before_id \\ nil) do
-    list = get_list!(scope, list.id)
-    if parent_id, do: get_list!(scope, parent_id)
+    list = authorize_owner!(scope, get_list!(scope, list.id))
+    if parent_id, do: authorize_owner!(scope, get_list!(scope, parent_id))
 
     cond do
       list.inbox and parent_id != nil ->
@@ -212,7 +326,7 @@ defmodule Fantastodo.Todos do
   end
 
   def create_section(%Scope{} = scope, %List{} = list, attrs) do
-    list = get_list!(scope, list.id)
+    list = authorize_edit!(scope, get_list!(scope, list.id))
     position = next_position(from(s in Section), :list_id, list.id)
 
     %Section{list_id: list.id, position: position}
@@ -223,6 +337,7 @@ defmodule Fantastodo.Todos do
 
   def update_section(%Scope{} = scope, %Section{} = section, attrs) do
     section = get_section!(scope, section.id)
+    authorize_edit!(scope, section.list)
 
     section
     |> Section.changeset(attrs)
@@ -233,6 +348,7 @@ defmodule Fantastodo.Todos do
   @doc "Deletes a section and the items in it."
   def delete_section(%Scope{} = scope, %Section{} = section) do
     section = get_section!(scope, section.id)
+    authorize_edit!(scope, section.list)
 
     Repo.delete(section)
     |> tap_ok(fn _ -> broadcast_list(section.list) end)
@@ -240,6 +356,7 @@ defmodule Fantastodo.Todos do
 
   def toggle_section_collapsed(%Scope{} = scope, section_id) do
     section = get_section!(scope, section_id)
+    authorize_edit!(scope, section.list)
 
     section
     |> Ecto.Changeset.change(collapsed: !section.collapsed)
@@ -250,6 +367,7 @@ defmodule Fantastodo.Todos do
   @doc "Moves a section just before `before_id` (nil for last)."
   def move_section(%Scope{} = scope, %Section{} = section, before_id) do
     section = get_section!(scope, section.id)
+    authorize_edit!(scope, section.list)
 
     siblings =
       Repo.all(
@@ -304,7 +422,7 @@ defmodule Fantastodo.Todos do
   Creates an item at the end of a list (or of `section_id` within it).
   """
   def create_item(%Scope{user: user} = scope, %List{} = list, attrs, section_id \\ nil) do
-    list = get_list!(scope, list.id)
+    list = authorize_edit!(scope, get_list!(scope, list.id))
     if section_id, do: ensure_section_in_list!(scope, section_id, list.id)
 
     position =
@@ -313,10 +431,14 @@ defmodule Fantastodo.Todos do
     changeset =
       %Item{list_id: list.id, section_id: section_id, position: position, created_by_id: user.id}
       |> Item.changeset(attrs)
+      |> default_due_for_recurrence(user)
 
     Multi.new()
     |> Multi.insert(:item, changeset)
     |> Multi.insert(:event, fn %{item: item} -> event(item, user, :created, %{}) end)
+    |> Multi.run(:reminder, fn _repo, %{item: item} ->
+      {:ok, Reminders.maybe_add_auto_reminder(user, item)}
+    end)
     |> Repo.transaction()
     |> case do
       {:ok, %{item: item}} ->
@@ -328,20 +450,33 @@ defmodule Fantastodo.Todos do
     end
   end
 
-  @doc "Updates title, body, priority and due date/time."
+  @doc """
+  Updates title, body, priority, quantity, due date/time and recurrence.
+  Reminders follow a changed due date or time.
+  """
   def update_item(%Scope{user: user} = scope, %Item{} = item, attrs) do
     item = get_item!(scope, item.id)
-    changeset = Item.changeset(item, attrs)
+    authorize_edit!(scope, item.list)
+    changeset = item |> Item.changeset(attrs) |> default_due_for_recurrence(user)
 
     if changeset.changes == %{} do
       {:ok, item}
     else
       fields = changeset.changes |> Map.keys() |> Enum.map(&to_string/1) |> Enum.sort()
+      due_changed? = Enum.any?(["due_date", "due_time"], &(&1 in fields))
 
       Multi.new()
       |> Multi.update(:item, changeset)
       |> Multi.insert(:event, fn %{item: item} ->
         event(item, user, :edited, %{"fields" => fields})
+      end)
+      |> Multi.run(:reminders, fn _repo, %{item: updated} ->
+        if due_changed? do
+          if item.due_time == nil, do: Reminders.maybe_add_auto_reminder(user, updated)
+          Reminders.reschedule_item(updated.id)
+        end
+
+        {:ok, nil}
       end)
       |> Repo.transaction()
       |> case do
@@ -371,9 +506,24 @@ defmodule Fantastodo.Todos do
     end
   end
 
+  @doc """
+  Changes an item's status, with a history entry.
+
+  Finishing a repeating item doesn't mark it done: its due date moves to the
+  next occurrence, it goes back to todo, and a `:completed` event records
+  the completion. Returns `{:ok, item}` either way; `item.due_date` tells
+  where it went.
+  """
   def set_status(%Scope{user: user} = scope, %Item{} = item, status) when is_atom(status) do
     item = get_item!(scope, item.id)
+    authorize_edit!(scope, item.list)
 
+    if status == :done and item.recurrence != nil,
+      do: complete_recurring(scope, item, user),
+      else: change_status(item, user, status)
+  end
+
+  defp change_status(item, user, status) do
     if item.status == status do
       {:ok, item}
     else
@@ -394,13 +544,259 @@ defmodule Fantastodo.Todos do
     end
   end
 
+  defp complete_recurring(scope, item, user) do
+    next = Recurrence.next_date(item.recurrence, item.due_date, User.today(user))
+
+    data = %{
+      "due_date" => item.due_date && Date.to_iso8601(item.due_date),
+      "next_due_date" => Date.to_iso8601(next)
+    }
+
+    changeset =
+      item
+      |> Item.status_changeset(:todo)
+      |> Ecto.Changeset.change(due_date: next)
+
+    Multi.new()
+    |> Multi.update(:item, changeset)
+    |> Multi.insert(:event, fn %{item: updated} -> event(updated, user, :completed, data) end)
+    |> Multi.run(:reminders, fn _repo, %{item: updated} ->
+      {:ok, Reminders.reschedule_item(updated.id)}
+    end)
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{item: updated}} ->
+        broadcast_list(item.list)
+        {:ok, get_item!(scope, updated.id)}
+
+      {:error, _, reason, _} ->
+        {:error, reason}
+    end
+  end
+
+  # A repeating item needs a date on its schedule. With no date, use the
+  # rule's first one from today. When the rule changes (and the date
+  # wasn't set in the same edit), move the date to the rule's first
+  # occurrence on or after it, so "every 2nd tue" lands on a 2nd Tuesday.
+  defp default_due_for_recurrence(changeset, user) do
+    rule = Ecto.Changeset.get_field(changeset, :recurrence)
+    due = Ecto.Changeset.get_field(changeset, :due_date)
+    rule_changed? = Map.has_key?(changeset.changes, :recurrence)
+    date_changed? = Map.has_key?(changeset.changes, :due_date)
+
+    cond do
+      rule == nil ->
+        changeset
+
+      due == nil ->
+        today = User.today(user)
+        first = Recurrence.first_on_or_after(rule, today, today)
+        Ecto.Changeset.put_change(changeset, :due_date, first)
+
+      rule_changed? and not date_changed? and rule["type"] != "after_completion" ->
+        from = Enum.max([due, User.today(user)], Date)
+        first = Recurrence.first_on_or_after(rule, from, from)
+        Ecto.Changeset.put_change(changeset, :due_date, first)
+
+      true ->
+        changeset
+    end
+  end
+
+  ## Members and assignment
+
+  @doc """
+  Everyone who can see a list: the owner first, then members by name, as
+  `%{user: %User{}, role: :owner | :edit | :view}`. Shares on lists above
+  this one count.
+  """
+  def list_members(%Scope{} = scope, %List{} = list) do
+    list = get_list!(scope, list.id)
+    ancestors = ancestor_ids(list)
+
+    owner = Repo.get!(User, list.user_id)
+
+    shared =
+      Repo.all(
+        from s in ListShare,
+          join: u in assoc(s, :user),
+          where: s.list_id in ^ancestors,
+          select: {u, s.role}
+      )
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.map(fn {user, roles} ->
+        %{user: user, role: if(:edit in roles, do: :edit, else: :view)}
+      end)
+      |> Enum.reject(&(&1.user.id == owner.id))
+      |> Enum.sort_by(&String.downcase(User.display_name(&1.user)))
+
+    [%{user: owner, role: :owner} | shared]
+  end
+
+  @doc """
+  Assigns an item to a member of its list (nil to unassign). The new
+  assignee gets a push notification unless they assigned it themselves.
+  """
+  def assign_item(%Scope{user: user} = scope, %Item{} = item, assignee_id) do
+    item = get_item!(scope, item.id)
+    authorize_edit!(scope, item.list)
+
+    assignee =
+      if assignee_id do
+        scope
+        |> list_members(item.list)
+        |> Enum.find(&(&1.user.id == assignee_id))
+        |> case do
+          nil -> raise ForbiddenError, "That person can't see this list."
+          member -> member.user
+        end
+      end
+
+    if item.assignee_id == assignee_id do
+      {:ok, item}
+    else
+      data = %{
+        "assignee" => assignee && User.display_name(assignee),
+        "assignee_id" => assignee_id
+      }
+
+      Multi.new()
+      |> Multi.update(:item, Ecto.Changeset.change(item, assignee_id: assignee_id))
+      |> Multi.insert(:event, fn %{item: updated} -> event(updated, user, :assigned, data) end)
+      |> Repo.transaction()
+      |> case do
+        {:ok, %{item: updated}} ->
+          broadcast_list(item.list)
+
+          if assignee && assignee.id != user.id do
+            Fantastodo.Push.notify(assignee.id, %{
+              "title" => "#{User.display_name(user)} assigned you a task",
+              "body" => "#{item.title} · #{item.list.name}",
+              "url" => "/lists/#{item.list_id}/items/#{item.id}",
+              "tag" => "assigned:#{item.id}"
+            })
+          end
+
+          {:ok, updated}
+
+        {:error, _, reason, _} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  @doc "Open items assigned to the scope's user, soonest due first."
+  def assigned_items(%Scope{user: user} = scope) do
+    Repo.all(
+      from i in Item,
+        join: l in List,
+        on: l.id == i.list_id,
+        where: l.id in subquery(accessible_list_ids(scope)),
+        where: i.assignee_id == ^user.id and i.status != :done,
+        order_by: [asc_nulls_last: i.due_date, asc_nulls_last: i.due_time, asc: i.priority],
+        preload: [list: l, section: []]
+    )
+  end
+
+  ## Agenda and search
+
+  @doc """
+  Open items due on or before `to_date` (from `from_date` if given): the
+  user's own unassigned items and anything assigned to them, from every list
+  they can see, with list and section preloaded.
+  Ordered by date, then time (untimed last), then priority.
+  """
+  def due_items(%Scope{} = scope, from_date, %Date{} = to_date) do
+    query =
+      from i in Item,
+        join: l in List,
+        on: l.id == i.list_id,
+        where: l.id in subquery(accessible_list_ids(scope)),
+        where: i.status != :done and not is_nil(i.due_date) and i.due_date <= ^to_date,
+        # Your own unassigned items, plus anything assigned to you.
+        where:
+          i.assignee_id == ^scope.user.id or
+            (is_nil(i.assignee_id) and l.user_id == ^scope.user.id),
+        order_by: [
+          asc: i.due_date,
+          asc_nulls_last: i.due_time,
+          asc: i.priority,
+          asc: i.position
+        ],
+        preload: [list: l, section: []]
+
+    query = if from_date, do: where(query, [i], i.due_date >= ^from_date), else: query
+    Repo.all(query)
+  end
+
+  @doc """
+  Items whose title or notes contain `text` (case-insensitive), open items
+  first. At most 100.
+  """
+  def search_items(%Scope{} = scope, text) do
+    pattern = "%" <> escape_like(String.trim(text)) <> "%"
+
+    Repo.all(
+      from i in Item,
+        join: l in List,
+        on: l.id == i.list_id,
+        where: l.id in subquery(accessible_list_ids(scope)),
+        where: ilike(i.title, ^pattern) or ilike(i.body, ^pattern),
+        order_by: [asc: i.status == :done, desc: i.updated_at],
+        limit: 100,
+        preload: [list: l, section: []]
+    )
+  end
+
+  defp escape_like(text) do
+    String.replace(text, ~r/([\\%_])/, "\\\\\\1")
+  end
+
+  @doc """
+  Finds a list by a quick-add tag such as `#groceries` or `#home-chores`:
+  letters and digits are compared without case, spaces or punctuation.
+  An exact match wins, then a unique prefix.
+  """
+  def find_list_by_tag(%Scope{} = scope, tag) do
+    wanted = normalize_tag(tag)
+    lists = Repo.all(from l in lists_query(scope), order_by: [asc: l.position])
+
+    case Enum.filter(lists, &(normalize_tag(&1.name) == wanted)) do
+      [list | _] ->
+        list
+
+      [] ->
+        case Enum.filter(lists, &String.starts_with?(normalize_tag(&1.name), wanted)) do
+          [list] when wanted != "" -> list
+          _ -> nil
+        end
+    end
+  end
+
+  @doc "Like `find_list_by_tag/2`, for a section of `list`."
+  def find_section_by_tag(%Scope{} = scope, %List{} = list, tag) do
+    list = get_list!(scope, list.id)
+    wanted = normalize_tag(tag)
+    sections = Repo.all(from s in Section, where: s.list_id == ^list.id, order_by: s.position)
+
+    Enum.find(sections, &(normalize_tag(&1.name) == wanted)) ||
+      case Enum.filter(sections, &String.starts_with?(normalize_tag(&1.name), wanted)) do
+        [section] when wanted != "" -> section
+        _ -> nil
+      end
+  end
+
+  defp normalize_tag(text),
+    do: text |> String.downcase() |> String.replace(~r/[^\p{L}\p{N}]/u, "")
+
   @doc """
   Moves an item to `section_id` (nil for no section) of `list_id`, just
   before the item `before_id` (nil for last in that group).
   """
   def move_item(%Scope{user: user} = scope, %Item{} = item, list_id, section_id, before_id \\ nil) do
     item = get_item!(scope, item.id)
-    target = get_list!(scope, list_id)
+    authorize_edit!(scope, item.list)
+    target = authorize_edit!(scope, get_list!(scope, list_id))
     if section_id, do: ensure_section_in_list!(scope, section_id, target.id)
 
     siblings =
@@ -440,6 +836,7 @@ defmodule Fantastodo.Todos do
 
   def delete_item(%Scope{} = scope, %Item{} = item) do
     item = get_item!(scope, item.id)
+    authorize_edit!(scope, item.list)
 
     Repo.delete(item)
     |> tap_ok(fn _ -> broadcast_list(item.list) end)
@@ -458,7 +855,7 @@ defmodule Fantastodo.Todos do
   Returns `{:ok, item}` or `{:error, changeset}`.
   """
   def add_shopping_item(%Scope{} = scope, %List{} = list, attrs, section_id \\ nil) do
-    list = get_list!(scope, list.id)
+    list = authorize_edit!(scope, get_list!(scope, list.id))
     title = attrs |> Map.get("title", "") |> String.trim()
     quantity = Map.get(attrs, "quantity", 1)
 
@@ -484,6 +881,7 @@ defmodule Fantastodo.Todos do
   """
   def add_back(%Scope{user: user} = scope, %Item{} = item, quantity \\ 1) do
     item = get_item!(scope, item.id)
+    authorize_edit!(scope, item.list)
 
     changeset =
       item
@@ -519,7 +917,7 @@ defmodule Fantastodo.Todos do
 
   @doc "Sets every done item in a list back to todo (for checklists)."
   def reset_list(%Scope{} = scope, %List{} = list) do
-    list = get_list!(scope, list.id)
+    list = authorize_edit!(scope, get_list!(scope, list.id))
     done = Repo.all(from i in Item, where: i.list_id == ^list.id and i.status == :done)
 
     Repo.transaction(fn ->

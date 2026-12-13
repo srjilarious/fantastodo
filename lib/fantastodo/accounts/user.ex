@@ -12,6 +12,7 @@ defmodule Fantastodo.Accounts.User do
     field :display_name, :string
     field :timezone, :string
     field :status_cycle, Ecto.Enum, values: [:todo_done, :todo_progress_done], default: :todo_done
+    field :auto_reminder_minutes, :integer, default: 0
     field :authenticated_at, :utc_datetime, virtual: true
 
     timestamps(type: :utc_datetime)
@@ -117,8 +118,12 @@ defmodule Fantastodo.Accounts.User do
   """
   def preferences_changeset(user, attrs) do
     user
-    |> cast(attrs, [:display_name, :timezone, :status_cycle])
+    |> cast(attrs, [:display_name, :timezone, :status_cycle, :auto_reminder_minutes])
     |> validate_length(:display_name, max: 80)
+    |> validate_number(:auto_reminder_minutes,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 24 * 60
+    )
     |> validate_change(:timezone, fn :timezone, tz ->
       if Tzdata.zone_exists?(tz), do: [], else: [timezone: "is not a known timezone"]
     end)
@@ -129,6 +134,13 @@ defmodule Fantastodo.Accounts.User do
   """
   def timezone(%__MODULE__{timezone: tz}) when is_binary(tz), do: tz
   def timezone(_user), do: "Etc/UTC"
+
+  @doc "The name to show: the display name, or the email's local part."
+  def display_name(%__MODULE__{display_name: name}) when is_binary(name) and name != "", do: name
+  def display_name(%__MODULE__{email: email}), do: email |> String.split("@") |> hd()
+
+  @doc "Today's date in the user's timezone."
+  def today(user), do: user |> timezone() |> DateTime.now!() |> DateTime.to_date()
 
   @doc """
   Confirms the account by setting `confirmed_at`.

@@ -314,20 +314,28 @@ defmodule Fantastodo.Accounts do
   end
 
   @doc """
-  Finds the user with this email, or creates a confirmed, password-less
-  account for it. Used by Google sign-in, where Google has already verified
-  the address.
+  Whether new accounts can sign up (password, magic link or Google). Set by
+  `ALLOW_REGISTRATION`; OIDC sign-in ignores it.
   """
-  def get_or_register_oauth_user(email) when is_binary(email) do
+  def registration_open?, do: Application.get_env(:fantastodo, :allow_registration, true)
+
+  @doc """
+  Finds the user for an email verified by an identity provider, or creates
+  a confirmed account for it when `allow_new?` is true.
+  """
+  def get_or_register_oauth_user(email, allow_new? \\ true) when is_binary(email) do
     case get_user_by_email(email) do
       %User{} = user ->
         {:ok, user}
 
-      nil ->
+      nil when allow_new? ->
         %User{}
         |> User.email_changeset(%{email: email})
         |> User.confirm_changeset()
         |> Repo.insert()
+
+      nil ->
+        {:error, :registration_closed}
     end
   end
 end

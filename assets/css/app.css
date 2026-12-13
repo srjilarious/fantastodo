@@ -171,3 +171,8 @@
 .markdown pre code { padding: 0; background: none; }
 .markdown h1, .markdown h2, .markdown h3 { font-weight: 600; margin: 0.75rem 0 0.25rem; }
 .markdown blockquote { border-left: 3px solid var(--color-base-300); padding-left: 0.75rem; opacity: 0.8; }
+
+/* Reminder form: the date/time field only shows for "At a specific time…". */
+.reminder-form:has(option[value="custom"]:checked) .reminder-at {
+  display: block;
+}

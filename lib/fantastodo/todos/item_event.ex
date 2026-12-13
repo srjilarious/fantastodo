@@ -1,12 +1,15 @@
 defmodule Fantastodo.Todos.ItemEvent do
   @moduledoc """
   One entry in an item's history: creation, status changes (including
-  completions), edits, moves, imports and shopping items added back. `data` holds the details, e.g.
-  `%{"from" => "todo", "to" => "done"}` for a status change.
+  completions), edits, moves, imports and shopping items added back.
+  `data` holds the details, e.g. `%{"from" => "todo", "to" => "done"}` for a
+  status change. A repeating item that is finished gets a `:completed`
+  event (`%{"due_date" => ..., "next_due_date" => ...}`) instead of
+  becoming done, so its completions live only here.
   """
   use Ecto.Schema
 
-  @kinds [:created, :status, :edited, :moved, :imported, :readded]
+  @kinds [:created, :status, :completed, :edited, :moved, :imported, :readded, :assigned]
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id

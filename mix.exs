@@ -78,7 +78,8 @@ defmodule Fantastodo.MixProject do
       {:mdex, "~> 0.14"},
       {:tzdata, "~> 1.1"},
       {:ueberauth, "~> 0.10"},
-      {:ueberauth_google, "~> 0.12"}
+      {:ueberauth_google, "~> 0.12"},
+      {:gen_smtp, "~> 1.2"}
     ]
   end
 

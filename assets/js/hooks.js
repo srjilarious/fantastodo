@@ -88,11 +88,13 @@ export const Sortable_ = {
 // Keyboard shortcuts for the list page:
 //   j / k  move the selection     x  toggle the selected item
 //   Enter  open the selected item  e  edit (same as Enter)
-//   q      quick add               ?  show/hide help
-//   Esc    close the item drawer
+//   q      quick add               /  search
+//   g t    Today, g u Upcoming, g i Inbox
+//   ?      show/hide help          Esc  close the item drawer
 export const Shortcuts = {
   mounted() {
     this.selectedId = null
+    this.pendingG = false
 
     this.onKey = e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -109,7 +111,27 @@ export const Shortcuts = {
       }
       if (typing) return
 
+      if (this.pendingG) {
+        this.pendingG = false
+        const views = {t: "today", u: "upcoming", i: "inbox"}
+        if (views[e.key]) {
+          e.preventDefault()
+          this.pushEvent("go", {to: views[e.key]})
+        }
+        return
+      }
+
       switch (e.key) {
+        case "g": this.pendingG = true; break
+        case "/": {
+          const input = document.getElementById("search-input")
+          if (input) {
+            e.preventDefault()
+            input.focus()
+            input.select()
+          }
+          break
+        }
         case "j": this.move(1); break
         case "k": this.move(-1); break
         case "x": {
@@ -176,4 +198,76 @@ export const Shortcuts = {
   highlight() {
     this.rows().forEach(r => r.classList.toggle("row-selected", r.dataset.id === this.selectedId))
   },
+}
+
+// Browser push setup on the settings page. The button asks for permission,
+// subscribes through the service worker (/sw.js) with the server's VAPID
+// key (data-vapid-key) and sends the subscription to the LiveView.
+export const PushSetup = {
+  mounted() {
+    this.supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
+    this.report()
+
+    this.el.addEventListener("click", async e => {
+      const action = e.target.closest("[data-push-action]")
+      if (!action || !this.supported) return
+      e.preventDefault()
+      try {
+        if (action.dataset.pushAction === "enable") await this.enable()
+        if (action.dataset.pushAction === "disable") await this.disable()
+        if (action.dataset.pushAction === "test") this.pushEvent("push_test", {})
+      } catch (err) {
+        this.pushEvent("push_error", {message: String(err && err.message || err)})
+      }
+      this.report()
+    })
+  },
+
+  async registration() {
+    return navigator.serviceWorker.register("/sw.js")
+  },
+
+  async enable() {
+    const permission = await Notification.requestPermission()
+    if (permission !== "granted") throw new Error("Notifications are blocked for this site in the browser.")
+    const reg = await this.registration()
+    await navigator.serviceWorker.ready
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(this.el.dataset.vapidKey),
+    })
+    const json = sub.toJSON()
+    this.pushEvent("push_subscribed", {
+      endpoint: json.endpoint,
+      p256dh: json.keys.p256dh,
+      auth: json.keys.auth,
+      user_agent: navigator.userAgent,
+    })
+  },
+
+  async disable() {
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js")
+    const sub = reg && await reg.pushManager.getSubscription()
+    if (sub) {
+      this.pushEvent("push_unsubscribed", {endpoint: sub.endpoint})
+      await sub.unsubscribe()
+    }
+  },
+
+  async report() {
+    if (!this.supported) {
+      this.pushEvent("push_state", {state: "unsupported"})
+      return
+    }
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js")
+    const sub = reg && await reg.pushManager.getSubscription()
+    const state = sub ? "subscribed" : (Notification.permission === "denied" ? "denied" : "off")
+    this.pushEvent("push_state", {state, endpoint: sub ? sub.endpoint : null})
+  },
+}
+
+function urlBase64ToUint8Array(base64) {
+  const padding = "=".repeat((4 - base64.length % 4) % 4)
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"))
+  return Uint8Array.from(raw, c => c.charCodeAt(0))
 }

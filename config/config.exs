@@ -54,12 +54,17 @@ config :fantastodo, Fantastodo.Mailer, adapter: Swoosh.Adapters.Local
 config :fantastodo, :mail_from, {"Fantastodo", "noreply@fantastodo.fly.dev"}
 config :fantastodo, :mail_reply_to, nil
 
+config :fantastodo, allow_registration: true, oidc_only: false
+
 # Background jobs: reminders (M2) and other scheduled work.
 config :fantastodo, Oban,
   engine: Oban.Engines.Basic,
   repo: Fantastodo.Repo,
   queues: [default: 10, reminders: 10],
-  plugins: [{Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}]
+  plugins: [
+    {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
+    {Oban.Plugins.Cron, crontab: [{"* * * * *", Fantastodo.Reminders.SweepWorker}]}
+  ]
 
 # Full IANA timezone data so due dates can be read in each user's timezone.
 config :elixir, :time_zone_database, Tzdata.TimeZoneDatabase
@@ -69,7 +74,8 @@ config :elixir, :time_zone_database, Tzdata.TimeZoneDatabase
 # Google" button only shows when a client id is configured.
 config :ueberauth, Ueberauth,
   providers: [
-    google: {Ueberauth.Strategy.Google, [default_scope: "email profile"]}
+    google: {Ueberauth.Strategy.Google, [default_scope: "email profile"]},
+    oidc: {Ueberauth.Strategy.OIDC, []}
   ]
 
 # Configure esbuild (the version is required)

@@ -6,8 +6,12 @@ defmodule Fantastodo.Todos.TodoistImport do
       maps to the user's Inbox.
     * Sections map to sections.
     * Tasks become items. Todoist priorities are inverted (API 4 = P1), so
-      they're flipped. Recurring due strings are kept in
-      `todoist_recurrence` for the M2 parser.
+      they're flipped. Recurring due strings ("every 2 weeks on mon") are
+      converted with `Fantastodo.DateText.parse_recurrence/2`; the original
+      string stays in `todoist_recurrence`, and the item drawer flags the
+      ones that couldn't be converted.
+    * Reminders (relative and absolute; location reminders are skipped).
+      Past ones are marked sent, so nothing fires for old data.
     * Subtasks are flattened into the same section, right after their
       parent, with "Subtask of: <parent>" added to the body.
 
@@ -18,7 +22,8 @@ defmodule Fantastodo.Todos.TodoistImport do
   import Ecto.Query
 
   alias Fantastodo.Accounts.{Scope, User}
-  alias Fantastodo.Repo
+  alias Fantastodo.{DateText, Reminders, Repo}
+  alias Fantastodo.Reminders.Reminder
   alias Fantastodo.Todos
   alias Fantastodo.Todos.{Item, ItemEvent, List, Section}
 
@@ -33,7 +38,10 @@ defmodule Fantastodo.Todos.TodoistImport do
       [
         url: @sync_url,
         auth: {:bearer, String.trim(token)},
-        form: [sync_token: "*", resource_types: Jason.encode!(["projects", "sections", "items"])],
+        form: [
+          sync_token: "*",
+          resource_types: Jason.encode!(["projects", "sections", "items", "reminders"])
+        ],
         retry: false,
         receive_timeout: 30_000
       ]
@@ -61,7 +69,9 @@ defmodule Fantastodo.Todos.TodoistImport do
   @doc """
   Imports sync data for the scope's user. `progress` is called with a short
   message after each phase. Returns `{:ok, counts}`, where counts has
-  `:lists`, `:sections`, `:items` and `:skipped` (already imported).
+  `:lists`, `:sections`, `:items`, `:skipped` (already imported),
+  `:reminders` and `:unconverted_repeats` (repeat strings the parser
+  couldn't read).
   """
   def import_data(%Scope{} = scope, data, progress \\ fn _message -> :ok end) do
     inbox = Todos.get_or_create_inbox(scope)
@@ -81,7 +91,21 @@ defmodule Fantastodo.Todos.TodoistImport do
 
           progress.("Imported #{item_count} items")
 
-          %{lists: list_count, sections: section_count, items: item_count, skipped: skipped}
+          reminder_count =
+            import_reminders(scope.user, list_ids, Map.get(data, "reminders", []))
+
+          progress.("Imported #{reminder_count} reminders")
+
+          {_converted, unconverted} = convert_recurrences(scope, Map.values(list_ids))
+
+          %{
+            lists: list_count,
+            sections: section_count,
+            items: item_count,
+            skipped: skipped,
+            reminders: reminder_count,
+            unconverted_repeats: unconverted
+          }
         end,
         timeout: :infinity
       )
@@ -319,6 +343,7 @@ defmodule Fantastodo.Todos.TodoistImport do
         due_date: due_date,
         due_time: due_time,
         labels: task["labels"] || [],
+        recurrence: if(due["is_recurring"], do: convert_recurrence(due["string"], due_date)),
         todoist_recurrence: if(due["is_recurring"], do: due["string"]),
         todoist_id: task["id"]
       })
@@ -330,6 +355,98 @@ defmodule Fantastodo.Todos.TodoistImport do
       data: %{"source" => "todoist", "todoist_id" => task["id"], "added_at" => task["added_at"]}
     })
   end
+
+  @doc """
+  Turns a Todoist repeat string into a rule, or nil if it can't be read.
+  `due_date` stands in for "today" so "every week" lands on the due
+  weekday.
+  """
+  def convert_recurrence(nil, _due_date), do: nil
+
+  def convert_recurrence(text, due_date) do
+    case DateText.parse_recurrence(text, due_date || Date.utc_today()) do
+      {:ok, rule, _time} -> rule
+      :error -> nil
+    end
+  end
+
+  # Items imported before repeat conversion existed (or with strings the
+  # parser has since learned): fill in the rule. Returns
+  # {converted, still_unconverted}.
+  defp convert_recurrences(_scope, list_ids) do
+    Repo.all(
+      from i in Item,
+        where:
+          i.list_id in ^list_ids and is_nil(i.recurrence) and not is_nil(i.todoist_recurrence)
+    )
+    |> Enum.reduce({0, 0}, fn item, {converted, unconverted} ->
+      case convert_recurrence(item.todoist_recurrence, item.due_date) do
+        nil ->
+          {converted, unconverted + 1}
+
+        rule ->
+          Repo.update!(Ecto.Changeset.change(item, recurrence: rule))
+          {converted + 1, unconverted}
+      end
+    end)
+  end
+
+  ## Reminders
+
+  defp import_reminders(user, list_ids, reminders) do
+    items_by_todoist_id =
+      Repo.all(
+        from i in Item,
+          where: i.list_id in ^Map.values(list_ids) and not is_nil(i.todoist_id),
+          select: {i.todoist_id, i}
+      )
+      |> Map.new()
+
+    existing =
+      Repo.all(
+        from r in Reminder,
+          where: r.user_id == ^user.id and not is_nil(r.todoist_id),
+          select: r.todoist_id
+      )
+      |> MapSet.new()
+
+    reminders
+    |> Enum.reject(&(&1["is_deleted"] || MapSet.member?(existing, &1["id"])))
+    |> Enum.count(fn reminder ->
+      with %Item{} = item <- Map.get(items_by_todoist_id, reminder["item_id"]),
+           {:ok, attrs} <- reminder_attrs(reminder, User.timezone(user)) do
+        Reminders.import_reminder!(user, item, Map.put(attrs, :todoist_id, reminder["id"]))
+        true
+      else
+        _ -> false
+      end
+    end)
+  end
+
+  defp reminder_attrs(%{"type" => "relative", "minute_offset" => offset}, _tz)
+       when is_integer(offset),
+       do: {:ok, %{kind: :relative, offset_minutes: offset}}
+
+  defp reminder_attrs(%{"type" => "absolute", "due" => %{} = due}, timezone) do
+    case parse_due(due, timezone) do
+      {%Date{} = day, %Time{} = time} ->
+        local = NaiveDateTime.new!(day, time)
+
+        at =
+          case DateTime.from_naive(local, timezone) do
+            {:ok, dt} -> dt
+            {:ambiguous, first, _} -> first
+            {:gap, _, just_after} -> just_after
+          end
+
+        {:ok, %{kind: :absolute, at: DateTime.shift_zone!(at, "Etc/UTC")}}
+
+      _date_only ->
+        :error
+    end
+  end
+
+  defp reminder_attrs(_reminder, _timezone), do: :error
 
   defp body(task, by_id) do
     description = blank_to_nil(task["description"])

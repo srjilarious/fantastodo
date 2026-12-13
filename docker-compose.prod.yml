@@ -1,0 +1,33 @@
+# Example self-hosted setup: Fantastodo plus Postgres. Put it behind your
+# reverse proxy (Caddy, Traefik, nginx...) for HTTPS, which browser push and
+# OIDC sign-in need. See docs/self-hosting.md.
+#
+#   cp .env.example .env    # fill it in
+#   docker compose -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fantastodo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: fantastodo
+    volumes:
+      - fantastodo-db:/var/lib/postgresql
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - db
+    env_file: .env
+    environment:
+      DATABASE_URL: ecto://fantastodo:${POSTGRES_PASSWORD}@db/fantastodo
+      PHX_SERVER: "true"
+    ports:
+      - "4000:4000"
+    # Runs migrations, then starts the server.
+    command: ["/bin/sh", "-c", "/app/bin/migrate && /app/bin/server"]
+
+volumes:
+  fantastodo-db:

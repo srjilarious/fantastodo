@@ -6,6 +6,10 @@
     <meta name="csrf-token" content={get_csrf_token()} />
     <.live_title default="Fantastodo" suffix=" · Fantastodo" phx-no-format>{assigns[:page_title]}</.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href={~p"/images/icon.svg"} />
+    <link rel="apple-touch-icon" href={~p"/images/icon-192.png"} />
+    <meta name="theme-color" content="#4f46e5" />
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
     <script>

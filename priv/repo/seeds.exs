@@ -1,9 +1,10 @@
 # Dev seed data: `mix run priv/repo/seeds.exs` (also run by `mix ecto.setup`).
 #
-# Creates alice@example.com / password1234 with a few lists to click around.
+# Creates alice@example.com / password1234 with a few lists to click around,
+# and bob@example.com / password1234, who shares the Groceries list with her.
 # Safe to run again: it does nothing if alice already exists.
 
-alias Fantastodo.{Accounts, Repo, Todos}
+alias Fantastodo.{Accounts, Reminders, Repo, Sharing, Todos}
 alias Fantastodo.Accounts.{Scope, User}
 
 if Accounts.get_user_by_email("alice@example.com") do
@@ -33,6 +34,23 @@ else
     })
 
   {:ok, _} = Todos.create_item(scope, inbox, %{title: "Look into new running shoes"})
+
+  {:ok, _} =
+    Todos.create_item(scope, inbox, %{
+      title: "Take out the trash",
+      due_date: today,
+      due_time: ~T[19:00:00],
+      recurrence: %{"type" => "weekly", "every" => 1, "days" => [2, 5]}
+    })
+
+  {:ok, rent} =
+    Todos.create_item(scope, inbox, %{
+      title: "Pay rent",
+      priority: 1,
+      recurrence: %{"type" => "monthly_day", "every" => 1, "day" => 1}
+    })
+
+  {:ok, _} = Reminders.create_reminder(scope, rent, %{kind: :relative, offset_minutes: 1440})
 
   {:ok, home} = Todos.create_list(scope, %{name: "Home"})
   {:ok, chores} = Todos.create_list(scope, %{name: "Chores"}, home.id)
@@ -101,5 +119,22 @@ else
       body: "Mom: garden tools\nDad: that history book"
     })
 
-  IO.puts("Seeded alice@example.com / password1234")
+  # Bob shares Groceries with Alice.
+  {:ok, bob} = Accounts.register_user(%{email: "bob@example.com"})
+
+  bob =
+    bob
+    |> User.password_changeset(%{password: "password1234"})
+    |> User.confirm_changeset()
+    |> Repo.update!()
+
+  {:ok, _bob} =
+    Accounts.update_user_preferences(bob, %{display_name: "Bob", timezone: "America/Chicago"})
+
+  {:ok, :shared} =
+    Sharing.share_list(scope, groceries, "bob@example.com", :edit, fn _ ->
+      "http://localhost:4000/"
+    end)
+
+  IO.puts("Seeded alice@example.com and bob@example.com (password1234)")
 end

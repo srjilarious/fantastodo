@@ -24,7 +24,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/fantastodo"
 import topbar from "../vendor/topbar"
-import {StatusBubble, Sortable_, Shortcuts} from "./hooks"
+import {StatusBubble, Sortable_, Shortcuts, PushSetup} from "./hooks"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
@@ -32,7 +32,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // The browser's timezone lets the server read due dates in local time
   // until the user picks one in settings.
   params: {_csrf_token: csrfToken, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone},
-  hooks: {...colocatedHooks, StatusBubble, Sortable: Sortable_, Shortcuts},
+  hooks: {...colocatedHooks, StatusBubble, Sortable: Sortable_, Shortcuts, PushSetup},
 })
 
 // Show progress bar on live navigation and form submits

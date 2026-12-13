@@ -19,11 +19,13 @@ defmodule FantastodoWeb.TodoComponents do
   """
   attr :item, Item, required: true
   attr :next, :atom, required: true
+  attr :disabled, :boolean, default: false
 
   def status_bubble(assigns) do
     ~H"""
     <button
       type="button"
+      disabled={@disabled}
       id={"bubble-#{@item.id}"}
       phx-hook="StatusBubble"
       data-bubble
@@ -87,7 +89,11 @@ defmodule FantastodoWeb.TodoComponents do
     >
       <.icon name="hero-calendar-micro" class="size-3.5" />
       {due_label(@item.due_date, @item.due_time, @today)}
-      <.icon :if={@item.todoist_recurrence} name="hero-arrow-path-micro" class="size-3.5" />
+      <.icon
+        :if={@item.recurrence || @item.todoist_recurrence}
+        name="hero-arrow-path-micro"
+        class="size-3.5"
+      />
     </span>
     """
   end
@@ -127,8 +133,13 @@ defmodule FantastodoWeb.TodoComponents do
   the list's settings.
   """
   attr :tree, :list, required: true
+  attr :shared, :list, default: []
   attr :counts, :map, required: true
   attr :current_id, :string, default: nil
+  attr :view, :atom, default: :list
+  attr :today_count, :integer, default: 0
+  attr :search, :string, default: ""
+  attr :show_assigned, :boolean, default: false
 
   def sidebar(assigns) do
     {inbox, rest} = Enum.split_with(assigns.tree, & &1.list.inbox)
@@ -136,12 +147,47 @@ defmodule FantastodoWeb.TodoComponents do
 
     ~H"""
     <nav class="p-2 text-sm">
+      <form id="sidebar-search" phx-submit="search" class="mb-2">
+        <label class="input input-sm flex w-full items-center gap-2">
+          <.icon name="hero-magnifying-glass-micro" class="size-4 opacity-50" />
+          <input
+            id="search-input"
+            type="search"
+            name="q"
+            value={@search}
+            placeholder="Search (/)"
+            autocomplete="off"
+            class="grow"
+          />
+        </label>
+      </form>
+
       <.list_link
         :for={%{list: list} <- @inbox}
         list={list}
         count={Map.get(@counts, list.id, 0)}
         current_id={@current_id}
         icon="hero-inbox"
+      />
+      <.view_link
+        path={~p"/today"}
+        label="Today"
+        icon="hero-sun"
+        active={@view == :today}
+        count={@today_count}
+      />
+      <.view_link
+        path={~p"/upcoming"}
+        label="Upcoming"
+        icon="hero-calendar-days"
+        active={@view == :upcoming}
+      />
+      <.view_link
+        :if={@show_assigned}
+        path={~p"/assigned"}
+        label="Assigned to me"
+        icon="hero-user-circle"
+        active={@view == :assigned}
       />
 
       <div class="mt-4 mb-1 flex items-center justify-between px-2">
@@ -157,7 +203,76 @@ defmodule FantastodoWeb.TodoComponents do
       </div>
 
       <.tree_level nodes={@rest} counts={@counts} current_id={@current_id} />
+
+      <div :if={@shared != []} id="shared-lists">
+        <div class="mt-4 mb-1 px-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+          Shared with me
+        </div>
+        <div :for={node <- @shared} id={"shared-node-#{node.list.id}"}>
+          <.list_link
+            list={node.list}
+            count={Map.get(@counts, node.list.id, 0)}
+            current_id={@current_id}
+            icon="hero-user-group"
+          />
+          <.shared_children
+            :if={node.children != []}
+            nodes={node.children}
+            counts={@counts}
+            current_id={@current_id}
+          />
+        </div>
+      </div>
     </nav>
+    """
+  end
+
+  attr :nodes, :list, required: true
+  attr :counts, :map, required: true
+  attr :current_id, :string, default: nil
+
+  # Sub-lists of a shared list. Not draggable: the owner arranges them.
+  defp shared_children(assigns) do
+    ~H"""
+    <div class="ml-3 border-l border-base-300 pl-1">
+      <div :for={node <- @nodes}>
+        <.list_link
+          list={node.list}
+          count={Map.get(@counts, node.list.id, 0)}
+          current_id={@current_id}
+        />
+        <.shared_children
+          :if={node.children != []}
+          nodes={node.children}
+          counts={@counts}
+          current_id={@current_id}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  attr :path, :string, required: true
+  attr :label, :string, required: true
+  attr :icon, :string, required: true
+  attr :active, :boolean, default: false
+  attr :count, :integer, default: 0
+
+  defp view_link(assigns) do
+    ~H"""
+    <.link
+      patch={@path}
+      class={[
+        "flex items-center gap-2 rounded px-1 py-1",
+        @active && "bg-base-300 font-medium",
+        !@active && "hover:bg-base-200"
+      ]}
+    >
+      <span class="w-4.5" />
+      <.icon name={@icon} class="size-4 opacity-70" />
+      <span class="flex-1">{@label}</span>
+      <span :if={@count > 0} class="text-xs tabular-nums opacity-50">{@count}</span>
+    </.link>
     """
   end
 

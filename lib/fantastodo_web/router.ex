@@ -52,6 +52,11 @@ defmodule FantastodoWeb.Router do
       live "/", ListLive, :inbox
       live "/lists/:id", ListLive, :show
       live "/lists/:id/items/:item_id", ListLive, :item
+      live "/today", ListLive, :today
+      live "/upcoming", ListLive, :upcoming
+      live "/search", ListLive, :search
+      live "/assigned", ListLive, :assigned
+      live "/invites/:token", InviteLive
       live "/import", ImportLive
       live "/settings", PreferencesLive
     end

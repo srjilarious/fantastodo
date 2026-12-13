@@ -59,7 +59,24 @@ defmodule Fantastodo.Todos.TodoistImportTest do
         "child_order" => 1,
         "due" => %{"date" => "2027-01-05T15:00:00Z"}
       },
-      %{"id" => "t6", "content" => "Deleted", "project_id" => "p-home", "is_deleted" => true}
+      %{"id" => "t6", "content" => "Deleted", "project_id" => "p-home", "is_deleted" => true},
+      %{
+        "id" => "t7",
+        "content" => "Odd repeat",
+        "project_id" => "p-home",
+        "child_order" => 3,
+        "due" => %{"date" => "2027-01-05", "is_recurring" => true, "string" => "every 3 hours"}
+      }
+    ],
+    "reminders" => [
+      %{"id" => "r1", "item_id" => "t5", "type" => "relative", "minute_offset" => 30},
+      %{"id" => "r2", "item_id" => "t5", "type" => "location"},
+      %{
+        "id" => "r3",
+        "item_id" => "t2",
+        "type" => "absolute",
+        "due" => %{"date" => "2027-01-04T18:00:00"}
+      }
     ]
   }
 
@@ -70,8 +87,15 @@ defmodule Fantastodo.Todos.TodoistImportTest do
   end
 
   test "imports lists, sections and items", %{scope: scope} do
-    assert {:ok, %{lists: 2, sections: 1, items: 5, skipped: 0}} =
-             TodoistImport.import_data(scope, @data)
+    assert {:ok,
+            %{
+              lists: 2,
+              sections: 1,
+              items: 6,
+              skipped: 0,
+              reminders: 2,
+              unconverted_repeats: 1
+            }} = TodoistImport.import_data(scope, @data)
 
     [inbox, %{list: home, children: [%{list: chores}]}] = Todos.list_tree(scope)
     assert inbox.list.inbox
@@ -91,17 +115,31 @@ defmodule Fantastodo.Todos.TodoistImportTest do
     assert milk.labels == ["errand"]
     assert milk.due_date == ~D[2027-01-05]
     assert milk.todoist_recurrence == "every week"
+    # Jan 5 2027 is a Tuesday.
+    assert milk.recurrence == %{"type" => "weekly", "every" => 1, "days" => [2]}
     assert whole.body == "Subtask of: Milk\n\nthe big one"
 
     # 15:00 UTC is 9:00 in Chicago.
-    assert [%{due_date: ~D[2027-01-05], due_time: ~T[09:00:00]}] =
+    assert [%{due_date: ~D[2027-01-05], due_time: ~T[09:00:00]} = sweep] =
              Todos.list_contents(scope, chores).items[nil]
+
+    # 30 minutes before 9:00 Chicago time.
+    assert [%{kind: :relative, offset_minutes: 30, fire_at: ~U[2027-01-05 14:30:00Z]}] =
+             Fantastodo.Reminders.list_reminders(scope, sweep)
+
+    # Absolute reminder: 18:00 floating local time.
+    assert [%{kind: :absolute, at: ~U[2027-01-05 00:00:00Z]}] =
+             Fantastodo.Reminders.list_reminders(scope, milk)
+
+    odd = Enum.find(items[nil], &(&1.title == "Odd repeat"))
+    assert odd.recurrence == nil
+    assert odd.todoist_recurrence == "every 3 hours"
   end
 
   test "running it again skips what's already there", %{scope: scope} do
     {:ok, _} = TodoistImport.import_data(scope, @data)
 
-    assert {:ok, %{lists: 0, sections: 0, items: 0, skipped: 5}} =
+    assert {:ok, %{lists: 0, sections: 0, items: 0, skipped: 6, reminders: 0}} =
              TodoistImport.import_data(scope, @data)
   end
 

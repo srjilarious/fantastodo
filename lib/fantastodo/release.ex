@@ -18,6 +18,12 @@ defmodule Fantastodo.Release do
     {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
   end
 
+  @doc "Prints a new VAPID key pair for browser push (see `mix fantastodo.gen.vapid`)."
+  def gen_vapid do
+    {public, private} = Fantastodo.Push.WebPush.generate_keys()
+    IO.puts("VAPID_PUBLIC_KEY=#{public}\nVAPID_PRIVATE_KEY=#{private}")
+  end
+
   defp repos do
     Application.fetch_env!(@app, :ecto_repos)
   end

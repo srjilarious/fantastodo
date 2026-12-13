@@ -40,6 +40,37 @@ if config_env() == :dev do
     ]
 end
 
+# OpenID Connect sign-in (Authentik, Keycloak, Pocket ID...), in any env.
+# Leave OIDC_CLIENT_ID unset to hide the button. See docs/self-hosting.md.
+if oidc_client_id = System.get_env("OIDC_CLIENT_ID") do
+  config :ueberauth, Ueberauth.Strategy.OIDC.OAuth,
+    issuer: System.get_env("OIDC_ISSUER"),
+    client_id: oidc_client_id,
+    client_secret: System.get_env("OIDC_CLIENT_SECRET"),
+    provider_name: System.get_env("OIDC_PROVIDER_NAME") || "SSO"
+end
+
+# Browser push (Web Push). Generate keys with `mix fantastodo.gen.vapid`
+# (or `bin/fantastodo eval "Fantastodo.Release.gen_vapid()"` in a release).
+if vapid_public = System.get_env("VAPID_PUBLIC_KEY") do
+  config :fantastodo, :web_push,
+    public_key: vapid_public,
+    private_key: System.get_env("VAPID_PRIVATE_KEY"),
+    subject: System.get_env("VAPID_SUBJECT") || "mailto:admin@localhost"
+end
+
+# ALLOW_REGISTRATION=false turns off sign-up with a password, magic link or
+# Google. OIDC sign-in still creates accounts, since the identity provider
+# decides who gets in.
+if registration = System.get_env("ALLOW_REGISTRATION") do
+  config :fantastodo, :allow_registration, registration not in ~w(false 0 no)
+end
+
+# OIDC_ONLY=true hides the password and magic link forms on the login page.
+if oidc_only = System.get_env("OIDC_ONLY") do
+  config :fantastodo, :oidc_only, oidc_only in ~w(true 1 yes)
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||
@@ -123,10 +154,28 @@ if config_env() == :prod do
   # Postmark once POSTMARK_API_KEY is set. Until then the Local adapter from
   # config.exs stays in place and nothing is sent. The Swoosh API client
   # (Req) is configured in config/prod.exs.
-  if postmark_api_key = System.get_env("POSTMARK_API_KEY") do
-    config :fantastodo, Fantastodo.Mailer,
-      adapter: Swoosh.Adapters.Postmark,
-      api_key: postmark_api_key
+  # Email: Postmark if POSTMARK_API_KEY is set, otherwise SMTP if SMTP_HOST
+  # is set. With neither, email (magic links, invites) is disabled.
+  cond do
+    postmark_api_key = System.get_env("POSTMARK_API_KEY") ->
+      config :fantastodo, Fantastodo.Mailer,
+        adapter: Swoosh.Adapters.Postmark,
+        api_key: postmark_api_key
+
+    smtp_host = System.get_env("SMTP_HOST") ->
+      config :fantastodo, Fantastodo.Mailer,
+        adapter: Swoosh.Adapters.SMTP,
+        relay: smtp_host,
+        port: String.to_integer(System.get_env("SMTP_PORT") || "587"),
+        username: System.get_env("SMTP_USERNAME"),
+        password: System.get_env("SMTP_PASSWORD"),
+        ssl: System.get_env("SMTP_SSL") in ~w(true 1),
+        tls: :if_available,
+        auth: if(System.get_env("SMTP_USERNAME"), do: :always, else: :never),
+        retries: 2
+
+    true ->
+      :ok
   end
 
   if mail_from_address = System.get_env("MAIL_FROM_ADDRESS") do

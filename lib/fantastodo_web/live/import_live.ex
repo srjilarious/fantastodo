@@ -122,12 +122,14 @@ defmodule FantastodoWeb.ImportLive do
       <div :if={@result} class="rounded-box border border-success/40 bg-success/10 p-4 text-sm">
         <p class="font-semibold">Import finished</p>
         <p>
-          {@result.lists} lists, {@result.sections} sections and {@result.items} items added.
+          {@result.lists} lists, {@result.sections} sections, {@result.items} items and {@result.reminders} reminders added.
           <span :if={@result.skipped > 0}>{@result.skipped} already imported.</span>
         </p>
-        <p class="mt-1 opacity-80">
-          Recurring tasks keep their Todoist repeat text for now; they'll be converted when
-          repeating lands.
+        <p :if={@result.unconverted_repeats > 0} class="mt-1 opacity-80">
+          {@result.unconverted_repeats} repeating {if @result.unconverted_repeats == 1,
+            do: "task has a repeat",
+            else: "tasks have repeats"} Fantastodo couldn't read. Search for them by opening
+          the items marked "Repeat needs review" and set the repeat by hand.
         </p>
         <.link navigate={~p"/"} class="mt-2 inline-block underline">Go to your lists</.link>
       </div>
