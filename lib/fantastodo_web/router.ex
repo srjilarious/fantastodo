@@ -2,6 +2,7 @@ defmodule FantastodoWeb.Router do
   use FantastodoWeb, :router
 
   import FantastodoWeb.UserAuth
+  import FantastodoWeb.ApiAuth
 
   pipeline :browser do
     plug :accepts, ["html"]
@@ -15,12 +16,75 @@ defmodule FantastodoWeb.Router do
 
   pipeline :api do
     plug :accepts, ["json"]
+    plug :fetch_api_scope
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", FantastodoWeb do
-  #   pipe_through :api
-  # end
+  pipeline :require_api_scope_pipeline do
+    plug :require_api_scope
+  end
+
+  ## JSON API for the apps (see docs/api.md)
+
+  scope "/api", FantastodoWeb.Api do
+    pipe_through :api
+
+    get "/auth/providers", AuthController, :providers
+    post "/auth/login", AuthController, :login
+    post "/auth/refresh", AuthController, :refresh
+    post "/auth/sso/token", AuthController, :sso_token
+  end
+
+  scope "/api", FantastodoWeb.Api do
+    pipe_through [:api, :require_api_scope_pipeline]
+
+    delete "/auth/session", AuthController, :logout
+
+    get "/me", MeController, :show
+    patch "/me", MeController, :update
+
+    get "/lists", ListController, :index
+    post "/lists", ListController, :create
+    get "/lists/:id", ListController, :show
+    patch "/lists/:id", ListController, :update
+    delete "/lists/:id", ListController, :delete
+    post "/lists/:id/move", ListController, :move
+    post "/lists/:id/reset", ListController, :reset
+    post "/lists/:id/leave", ListController, :leave
+
+    post "/lists/:list_id/sections", SectionController, :create
+    patch "/sections/:id", SectionController, :update
+    delete "/sections/:id", SectionController, :delete
+    post "/sections/:id/move", SectionController, :move
+
+    post "/lists/:list_id/items", ItemController, :create
+    post "/quick_add", ItemController, :quick_add
+    get "/items/:id", ItemController, :show
+    patch "/items/:id", ItemController, :update
+    delete "/items/:id", ItemController, :delete
+    post "/items/:id/status", ItemController, :status
+    post "/items/:id/move", ItemController, :move
+    post "/items/:id/assign", ItemController, :assign
+    post "/items/:id/add_back", ItemController, :add_back
+
+    post "/items/:item_id/reminders", ReminderController, :create
+    delete "/reminders/:id", ReminderController, :delete
+
+    get "/today", AgendaController, :today
+    get "/upcoming", AgendaController, :upcoming
+    get "/search", AgendaController, :search
+    get "/assigned", AgendaController, :assigned
+
+    get "/lists/:list_id/sharing", SharingController, :show
+    post "/lists/:list_id/sharing", SharingController, :create
+    patch "/shares/:id", SharingController, :update
+    delete "/shares/:id", SharingController, :delete
+    delete "/invites/:id", SharingController, :revoke_invite
+
+    get "/devices", DeviceController, :index
+    post "/devices", DeviceController, :create
+    delete "/devices", DeviceController, :delete
+    post "/devices/test", DeviceController, :test
+  end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
   if Application.compile_env(:fantastodo, :dev_routes) do

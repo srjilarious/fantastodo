@@ -52,6 +52,27 @@ end
 
 # Browser push (Web Push). Generate keys with `mix fantastodo.gen.vapid`
 # (or `bin/fantastodo eval "Fantastodo.Release.gen_vapid()"` in a release).
+# Android push through Firebase (the JSON of a service account key, or a
+# path to the file).
+fcm_json =
+  System.get_env("FCM_SERVICE_ACCOUNT_JSON") ||
+    ((path = System.get_env("FCM_SERVICE_ACCOUNT_FILE")) && File.read!(path))
+
+if fcm_json do
+  config :fantastodo, Fantastodo.Push.FCM, service_account: JSON.decode!(fcm_json)
+end
+
+# Bearer tokens for UnifiedPush servers that need them: "host=token,host2=token2".
+if up_tokens = System.get_env("UNIFIED_PUSH_AUTH_TOKENS") do
+  tokens =
+    for pair <- String.split(up_tokens, ",", trim: true), into: %{} do
+      [host, token] = String.split(String.trim(pair), "=", parts: 2)
+      {host, token}
+    end
+
+  config :fantastodo, Fantastodo.Push.UnifiedPush, auth_tokens: tokens
+end
+
 if vapid_public = System.get_env("VAPID_PUBLIC_KEY") do
   config :fantastodo, :web_push,
     public_key: vapid_public,

@@ -1,7 +1,8 @@
 # Fantastodo
 
-Todos, recurring reminders and notes, built to replace Todoist. Elixir +
-Phoenix LiveView, with an Android app planned (iPhone later).
+Todos, recurring reminders, shopping lists and notes, built to replace
+Todoist. Elixir + Phoenix LiveView, a JSON API, and an Android app in
+`android/` (iPhone later). Open source and self-hostable.
 
 Plan and decisions: `tech-notes/plans/fantastodo/plan.md`.
 
@@ -12,7 +13,8 @@ just setup     # Postgres 18 on :5434, deps, database, seeds, assets
 just dev       # http://localhost:4000
 ```
 
-Seed user: `alice@example.com` / `password1234`. Magic-link emails show up at
+Seed users: `alice@example.com` and `bob@example.com`, both `password1234`
+(Bob shares Alice's Groceries list). Magic-link emails show up at
 http://localhost:4000/dev/mailbox. Reset the data with `mix ecto.reset`.
 
 Google sign-in is optional locally: copy `config/dev.secret-example.exs` to
@@ -29,8 +31,7 @@ User
 ```
 
 All of it goes through `Fantastodo.Todos`, which takes the current scope
-first and holds the access rules, so the web UI and the future JSON API
-agree.
+first and holds the access rules, so the web UI and the JSON API agree.
 
 - **Status**: todo, in progress, blocked, done. A click on the bubble goes
   todo -> done (or todo -> in progress -> done, in Settings). Right-click or
@@ -42,17 +43,19 @@ agree.
   as documents.
 - **Keyboard**: `j`/`k` move, `x` toggles, `Enter` opens, `q` quick-adds,
   `?` shows help. "p1".."p4" in quick add sets the priority.
+- **Dates**: due dates and times, repeats ("every 2nd tue at 6pm", typed in
+  quick add or the item drawer), Today and Upcoming views, search.
+- **Reminders**: browser push (Settings) and Android push. Never email.
+- **Sharing**: share a list (and its sub-lists) by email as editor or viewer,
+  assign items, see changes live.
+- **Sign-in**: password, magic link, Google, or any OpenID Connect provider
+  such as Authentik.
 - **Todoist import** (`/import`): projects, sections and active tasks through
-  Todoist's v1 sync API. The token isn't stored; running it again skips what's
-  already imported.
+  Todoist's v1 sync API, with repeats and reminders converted. The token
+  isn't stored; running it again skips what's already imported.
 
-## Deploying
+## Self-hosting
 
-Fly app `fantastodo` (`fly.toml`), migrations run as the release command.
-Secrets: `DATABASE_URL` (from attaching Postgres), `SECRET_KEY_BASE`, and
-optionally `POSTMARK_API_KEY`, `MAIL_FROM_ADDRESS`, `GOOGLE_CLIENT_ID`,
-`GOOGLE_CLIENT_SECRET`.
-
-```sh
-just deploy
-```
+See [docs/self-hosting.md](docs/self-hosting.md): Docker Compose, reverse
+proxy, Authentik/OIDC, push keys, email and backups. The API used by the
+app is in [docs/api.md](docs/api.md).

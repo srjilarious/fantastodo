@@ -13,6 +13,12 @@ current when finishing work.
   never indexes, because done items can be hidden in the UI.
 - Due dates are local to the user's timezone (`due_date` + optional
   `due_time`); convert to UTC only for scheduling.
+- The JSON API (`/api`, `FantastodoWeb.Api.*`) is documented in
+  `docs/api.md`; keep it in step when changing endpoints or JSON shapes
+  (`FantastodoWeb.Api.ApiJSON`). Quick-add parsing lives in
+  `Fantastodo.QuickAdd`, shared by the web and the API.
+- It's meant to be self-hostable: new settings are env vars read in
+  `config/runtime.exs` and listed in `docs/self-hosting.md` and `.env.example`.
 - Run `mix precommit` before finishing.
 
 This is a web application written using the Phoenix web framework.

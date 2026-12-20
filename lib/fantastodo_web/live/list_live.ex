@@ -20,7 +20,7 @@ defmodule FantastodoWeb.ListLive do
   import FantastodoWeb.TodoComponents
   import FantastodoWeb.ItemComponents
 
-  alias Fantastodo.{Accounts, DateText, Reminders, Sharing, Todos}
+  alias Fantastodo.{Accounts, DateText, QuickAdd, Reminders, Sharing, Todos}
   alias Fantastodo.Accounts.User
   alias Fantastodo.Todos.{Item, List}
 
@@ -740,7 +740,6 @@ defmodule FantastodoWeb.ListLive do
   defp quick_add(socket, text, section_id) do
     scope = socket.assigns.current_scope
     today = socket.assigns.today
-    {text, tags} = take_tags(text)
 
     default_list =
       case socket.assigns.view do
@@ -748,40 +747,18 @@ defmodule FantastodoWeb.ListLive do
         _ -> Todos.get_or_create_inbox(scope)
       end
 
-    list = (tags.list && Todos.find_list_by_tag(scope, tags.list)) || default_list
+    options = [
+      list: default_list,
+      section_id: section_id,
+      today: today,
+      default_due: if(socket.assigns.view == :today, do: today)
+    ]
 
-    section_id =
-      cond do
-        tags.section ->
-          case Todos.find_section_by_tag(scope, list, tags.section) do
-            nil -> nil
-            section -> section.id
-          end
-
-        list.id == default_list.id ->
-          section_id
-
-        true ->
-          nil
-      end
-
-    attrs = parse_quick_add(text, list.kind, today)
-
-    attrs =
-      if socket.assigns.view == :today and not Map.has_key?(attrs, "due_date"),
-        do: Map.put(attrs, "due_date", today),
-        else: attrs
-
-    result =
-      if list.kind == :shopping,
-        do: Todos.add_shopping_item(scope, list, attrs, section_id),
-        else: Todos.create_item(scope, list, attrs, section_id)
-
-    case result do
-      {:ok, _item} ->
+    case QuickAdd.add(scope, text, options) do
+      {:ok, item} ->
         socket =
-          if list.id != default_list.id,
-            do: put_flash(socket, :info, "Added to #{list.name}"),
+          if item.list_id != default_list.id,
+            do: put_flash(socket, :info, "Added to #{item.list.name}"),
             else: socket
 
         {:noreply, socket |> reload() |> push_event("quick-add:clear", %{})}
@@ -789,67 +766,6 @@ defmodule FantastodoWeb.ListLive do
       {:error, _changeset} ->
         {:noreply, put_flash(socket, :error, "Couldn't add that item.")}
     end
-  end
-
-  @doc """
-  Splits "#list" and "/section" words off a quick-add line:
-  `{rest_of_text, %{list: "groceries" | nil, section: "costco" | nil}}`.
-  If nothing else is left, the text is kept as it is.
-  """
-  def take_tags(text) do
-    {tags, words} =
-      text
-      |> String.split()
-      |> Enum.split_with(&Regex.match?(~r/^[#\/][^\s#\/]+$/u, &1))
-
-    if words == [] do
-      {text, %{list: nil, section: nil}}
-    else
-      find = fn prefix ->
-        Enum.find_value(tags, fn tag ->
-          if String.starts_with?(tag, prefix), do: String.slice(tag, 1..-1//1)
-        end)
-      end
-
-      {Enum.join(words, " "), %{list: find.("#"), section: find.("/")}}
-    end
-  end
-
-  @priority_flag ~r/^p([1-4])$/i
-  @quantity_flag ~r/^(?:[x×](\d{1,3})|(\d{1,3})[x×])$/iu
-
-  @doc """
-  Reads a quick-add line. A "p1".."p4" word sets the priority. In shopping
-  lists, "x3" or "3x" sets the quantity. Those words are removed from the
-  title (unless nothing else is left). With `today`, a trailing date, time
-  or repeat phrase ("tomorrow at 9am", "every mon") sets the due date and
-  recurrence (not in shopping or notes lists).
-  """
-  def parse_quick_add(text, kind \\ :tasks, today \\ nil) do
-    flag? = fn word ->
-      Regex.match?(@priority_flag, word) or
-        (kind == :shopping and Regex.match?(@quantity_flag, word))
-    end
-
-    {flags, words} = text |> String.split() |> Enum.split_with(flag?)
-    title = if words == [], do: String.trim(text), else: Enum.join(words, " ")
-
-    {title, date_attrs} =
-      if today && kind not in [:shopping, :notes],
-        do: DateText.extract(title, today),
-        else: {title, %{}}
-
-    Enum.reduce(flags, Map.put(date_attrs, "title", title), fn word, attrs ->
-      case Regex.run(@priority_flag, word) do
-        [_, priority] ->
-          Map.put(attrs, "priority", String.to_integer(priority))
-
-        nil ->
-          [_ | groups] = Regex.run(@quantity_flag, word)
-          quantity = groups |> Enum.reject(&(&1 == "")) |> hd() |> String.to_integer()
-          Map.put(attrs, "quantity", max(quantity, 1))
-      end
-    end)
   end
 
   ## Helpers

@@ -143,4 +143,70 @@ defmodule Fantastodo.PushTest do
     {:ok, _} = Push.subscribe_browser(scope, %{attrs | "auth" => "c"})
     assert [%{auth: "c"}] = Push.list_browser_subscriptions(scope)
   end
+
+  describe "phones" do
+    test "UnifiedPush posts the JSON and drops endpoints that are gone", %{scope: scope} do
+      {:ok, _} =
+        Push.register_device(scope, %{
+          provider: "unified_push",
+          token: "https://ntfy.example.com/ok"
+        })
+
+      {:ok, _} =
+        Push.register_device(scope, %{
+          provider: "unified_push",
+          token: "https://ntfy.example.com/gone"
+        })
+
+      test_pid = self()
+
+      Req.Test.stub(Push, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:posted, conn.request_path, Jason.decode!(body)})
+        status = if conn.request_path == "/gone", do: 410, else: 201
+        Plug.Conn.send_resp(conn, status, "")
+      end)
+
+      assert Push.notify(scope.user.id, %{"title" => "Hi"}) == 1
+      assert_received {:posted, "/ok", %{"title" => "Hi"}}
+      assert [%{token: "https://ntfy.example.com/ok"}] = Push.list_devices(scope)
+    end
+
+    test "FCM devices are skipped when Firebase isn't configured", %{scope: scope} do
+      {:ok, _} = Push.register_device(scope, %{provider: "fcm", token: "abc"})
+      assert Push.notify(scope.user.id, %{"title" => "Hi"}) == 0
+      assert [_] = Push.list_devices(scope)
+    end
+
+    test "a token registered again moves to the new account", %{scope: scope} do
+      other = Fantastodo.AccountsFixtures.user_scope_fixture()
+      {:ok, _} = Push.register_device(scope, %{provider: "fcm", token: "shared-phone"})
+      {:ok, _} = Push.register_device(other, %{provider: "fcm", token: "shared-phone"})
+      assert Push.list_devices(scope) == []
+      assert [_] = Push.list_devices(other)
+    end
+
+    test "FCM signs a service account JWT" do
+      key = :public_key.generate_key({:rsa, 2048, 65537})
+      pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, key)])
+      account = %{"client_email" => "push@example.iam", "private_key" => pem}
+
+      [header, claims, signature] =
+        String.split(Fantastodo.Push.FCM.signed_jwt(account, 1000), ".")
+
+      assert %{"alg" => "RS256"} = header |> Base.url_decode64!(padding: false) |> Jason.decode!()
+
+      assert %{"iss" => "push@example.iam", "exp" => 4600} =
+               claims |> Base.url_decode64!(padding: false) |> Jason.decode!()
+
+      public = {:RSAPublicKey, elem(key, 2), elem(key, 3)}
+
+      assert :public_key.verify(
+               header <> "." <> claims,
+               :sha256,
+               Base.url_decode64!(signature, padding: false),
+               public
+             )
+    end
+  end
 end

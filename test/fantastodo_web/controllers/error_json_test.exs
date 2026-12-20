@@ -2,11 +2,13 @@ defmodule FantastodoWeb.ErrorJSONTest do
   use FantastodoWeb.ConnCase, async: true
 
   test "renders 404" do
-    assert FantastodoWeb.ErrorJSON.render("404.json", %{}) == %{errors: %{detail: "Not Found"}}
+    assert FantastodoWeb.ErrorJSON.render("404.json", %{}) == %{
+             error: %{code: "not_found", message: "Not Found"}
+           }
   end
 
   test "renders 500" do
     assert FantastodoWeb.ErrorJSON.render("500.json", %{}) ==
-             %{errors: %{detail: "Internal Server Error"}}
+             %{error: %{code: "internal_server_error", message: "Internal Server Error"}}
   end
 end

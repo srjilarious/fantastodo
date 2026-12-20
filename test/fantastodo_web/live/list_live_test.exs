@@ -56,22 +56,22 @@ defmodule FantastodoWeb.ListLiveTest do
     assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/lists/#{list.id}") end
   end
 
-  test "parse_quick_add/2" do
-    import FantastodoWeb.ListLive, only: [parse_quick_add: 1, parse_quick_add: 2]
+  test "QuickAdd.parse/2" do
+    import Fantastodo.QuickAdd, only: [parse: 1, parse: 2]
 
-    assert parse_quick_add("Call mom p1") == %{"title" => "Call mom", "priority" => 1}
-    assert parse_quick_add("map2 update") == %{"title" => "map2 update"}
-    assert parse_quick_add("p3") == %{"title" => "p3", "priority" => 3}
+    assert parse("Call mom p1") == %{"title" => "Call mom", "priority" => 1}
+    assert parse("map2 update") == %{"title" => "map2 update"}
+    assert parse("p3") == %{"title" => "p3", "priority" => 3}
     # Quantities only count in shopping lists.
-    assert parse_quick_add("Milk x3") == %{"title" => "Milk x3"}
-    assert parse_quick_add("Milk x3", :shopping) == %{"title" => "Milk", "quantity" => 3}
+    assert parse("Milk x3") == %{"title" => "Milk x3"}
+    assert parse("Milk x3", :shopping) == %{"title" => "Milk", "quantity" => 3}
 
-    assert parse_quick_add("2x chicken breast", :shopping) == %{
+    assert parse("2x chicken breast", :shopping) == %{
              "title" => "chicken breast",
              "quantity" => 2
            }
 
-    assert parse_quick_add("Eggs ×12", :shopping) == %{"title" => "Eggs", "quantity" => 12}
+    assert parse("Eggs ×12", :shopping) == %{"title" => "Eggs", "quantity" => 12}
   end
 
   test "shopping list: quick add with quantity, then add back from past items", %{

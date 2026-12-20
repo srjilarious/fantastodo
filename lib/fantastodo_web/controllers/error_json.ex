@@ -16,6 +16,9 @@ defmodule FantastodoWeb.ErrorJSON do
   # the template name. For example, "404.json" becomes
   # "Not Found".
   def render(template, _assigns) do
-    %{errors: %{detail: Phoenix.Controller.status_message_from_template(template)}}
+    # Same shape as the API's own errors: %{error: %{code, message}}.
+    message = Phoenix.Controller.status_message_from_template(template)
+    code = message |> String.downcase() |> String.replace(" ", "_")
+    %{error: %{code: code, message: message}}
   end
 end
