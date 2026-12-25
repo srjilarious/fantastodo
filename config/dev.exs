@@ -77,6 +77,9 @@ config :phoenix_live_view,
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
 
+# Phones in development often use an ntfy server on the LAN over plain http.
+config :fantastodo, Fantastodo.Push.UnifiedPush, allow_http: true
+
 # Local secrets (Google OAuth client, etc). Not committed; see
 # config/dev.secret-example.exs.
 if File.exists?(Path.expand("dev.secret.exs", __DIR__)) do

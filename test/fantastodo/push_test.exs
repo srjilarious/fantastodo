@@ -172,6 +172,23 @@ defmodule Fantastodo.PushTest do
       assert [%{token: "https://ntfy.example.com/ok"}] = Push.list_devices(scope)
     end
 
+    test "plain http UnifiedPush endpoints need UNIFIED_PUSH_ALLOW_HTTP", %{scope: scope} do
+      attrs = %{provider: "unified_push", token: "http://192.168.1.5:8090/up123"}
+      assert {:error, changeset} = Push.register_device(scope, attrs)
+      assert %{token: ["must be an https URL"]} = errors_on(changeset)
+
+      previous = Application.get_env(:fantastodo, Fantastodo.Push.UnifiedPush)
+      Application.put_env(:fantastodo, Fantastodo.Push.UnifiedPush, allow_http: true)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:fantastodo, Fantastodo.Push.UnifiedPush, previous),
+          else: Application.delete_env(:fantastodo, Fantastodo.Push.UnifiedPush)
+      end)
+
+      assert {:ok, _} = Push.register_device(scope, attrs)
+    end
+
     test "FCM devices are skipped when Firebase isn't configured", %{scope: scope} do
       {:ok, _} = Push.register_device(scope, %{provider: "fcm", token: "abc"})
       assert Push.notify(scope.user.id, %{"title" => "Hi"}) == 0

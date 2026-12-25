@@ -29,9 +29,23 @@ defmodule Fantastodo.Push.Device do
     |> validate_endpoint()
   end
 
+  # UnifiedPush endpoints are URLs the server will POST to. https only,
+  # unless the instance allows plain http (e.g. ntfy on a home LAN).
   defp validate_endpoint(changeset) do
-    if get_field(changeset, :provider) == :unified_push,
-      do: validate_format(changeset, :token, ~r/^https:\/\//, message: "must be an https URL"),
-      else: changeset
+    cond do
+      get_field(changeset, :provider) != :unified_push ->
+        changeset
+
+      allow_http?() ->
+        validate_format(changeset, :token, ~r/^https?:\/\//, message: "must be an http(s) URL")
+
+      true ->
+        validate_format(changeset, :token, ~r/^https:\/\//, message: "must be an https URL")
+    end
+  end
+
+  defp allow_http? do
+    Application.get_env(:fantastodo, Fantastodo.Push.UnifiedPush, [])
+    |> Keyword.get(:allow_http, false)
   end
 end

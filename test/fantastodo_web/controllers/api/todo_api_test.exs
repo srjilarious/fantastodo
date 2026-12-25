@@ -64,6 +64,24 @@ defmodule FantastodoWeb.Api.TodoApiTest do
     assert_error_sent 404, fn -> get(conn, ~p"/api/items/#{id}") end
   end
 
+  test "sets a repeat from text", %{conn: conn, scope: scope} do
+    inbox = Todos.get_or_create_inbox(scope)
+    {:ok, item} = Todos.create_item(scope, inbox, %{title: "Trash", due_date: ~D[2030-01-03]})
+
+    body =
+      conn
+      |> patch(~p"/api/items/#{item.id}", %{recurrence_text: "every 2nd tue at 6pm"})
+      |> json_response(200)
+
+    assert %{"recurrence_text" => "every month on the 2nd Tue", "due_time" => "18:00"} =
+             body["item"]
+
+    assert %{"error" => %{"code" => "unreadable_repeat"}} =
+             conn
+             |> patch(~p"/api/items/#{item.id}", %{recurrence_text: "whenever"})
+             |> json_response(422)
+  end
+
   test "validation errors come back as fields", %{conn: conn, scope: scope} do
     inbox = Todos.get_or_create_inbox(scope)
     body = conn |> post(~p"/api/lists/#{inbox.id}/items", %{title: ""}) |> json_response(422)

@@ -73,6 +73,11 @@ if up_tokens = System.get_env("UNIFIED_PUSH_AUTH_TOKENS") do
   config :fantastodo, Fantastodo.Push.UnifiedPush, auth_tokens: tokens
 end
 
+# Accept plain-http UnifiedPush endpoints, e.g. an ntfy server on your LAN.
+if System.get_env("UNIFIED_PUSH_ALLOW_HTTP") in ~w(true 1) do
+  config :fantastodo, Fantastodo.Push.UnifiedPush, allow_http: true
+end
+
 if vapid_public = System.get_env("VAPID_PUBLIC_KEY") do
   config :fantastodo, :web_push,
     public_key: vapid_public,

@@ -1,7 +1,8 @@
 defmodule FantastodoWeb.Api.ItemController do
   use FantastodoWeb, :controller
 
-  alias Fantastodo.{QuickAdd, Reminders, Todos}
+  alias Fantastodo.{DateText, QuickAdd, Reminders, Todos}
+  alias Fantastodo.Accounts.User
   alias FantastodoWeb.Api.{ApiJSON, FallbackController}
 
   action_fallback FantastodoWeb.Api.FallbackController
@@ -42,6 +43,7 @@ defmodule FantastodoWeb.Api.ItemController do
   @doc """
   Adds an item from a quick-add line ("Pay rent every 1st p1 #home").
   Without a `#list` tag it goes to `list_id`, or the Inbox.
+  `default_due_date` applies when the text names no date (the Today view).
   """
   def quick_add(conn, %{"text" => text} = params) when is_binary(text) do
     scope = conn.assigns.current_scope
@@ -50,7 +52,14 @@ defmodule FantastodoWeb.Api.ItemController do
       FallbackController.error(conn, :unprocessable_entity, "invalid", "text is empty")
     else
       list = params["list_id"] && Todos.get_list!(scope, params["list_id"])
-      options = [list: list, section_id: params["section_id"]]
+
+      default_due =
+        case Date.from_iso8601(params["default_due_date"] || "") do
+          {:ok, date} -> date
+          _ -> nil
+        end
+
+      options = [list: list, section_id: params["section_id"], default_due: default_due]
 
       with {:ok, item} <- QuickAdd.add(scope, text, options) do
         conn |> put_status(:created) |> json(%{item: ApiJSON.item(item)})
@@ -58,14 +67,33 @@ defmodule FantastodoWeb.Api.ItemController do
     end
   end
 
+  @doc """
+  Updates item fields. `recurrence_text` ("every 2nd tue at 6pm") sets the
+  repeat (and the time, if it names one) the way quick add reads it; an
+  unreadable phrase is a 422 with code `unreadable_repeat`.
+  """
   def update(conn, %{"id" => id} = params) do
     scope = conn.assigns.current_scope
     item = Todos.get_item!(scope, id)
 
-    with {:ok, item} <- Todos.update_item(scope, item, Map.take(params, @item_fields)) do
+    with {:ok, attrs} <- update_attrs(item, params, User.today(scope.user)),
+         {:ok, item} <- Todos.update_item(scope, item, attrs) do
       json(conn, %{item: ApiJSON.item(item)})
     end
   end
+
+  defp update_attrs(item, %{"recurrence_text" => text} = params, today) when is_binary(text) do
+    case DateText.parse_recurrence(text, item.due_date || today) do
+      {:ok, rule, time} ->
+        attrs = params |> Map.take(@item_fields) |> Map.put("recurrence", rule)
+        {:ok, if(time, do: Map.put(attrs, "due_time", time), else: attrs)}
+
+      :error ->
+        {:error, :unreadable_repeat}
+    end
+  end
+
+  defp update_attrs(_item, params, _today), do: {:ok, Map.take(params, @item_fields)}
 
   def delete(conn, %{"id" => id}) do
     scope = conn.assigns.current_scope

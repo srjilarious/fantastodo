@@ -1,0 +1,339 @@
+package com.fantastodo.app.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.fantastodo.app.data.Item
+import com.fantastodo.app.ui.theme.PriorityColors
+
+val STATUSES = listOf("todo" to "To do", "in_progress" to "In progress", "blocked" to "Blocked", "done" to "Done")
+
+/**
+ * The round status button: an outline in the priority color, half filled
+ * when in progress, a slash when blocked, a check when done. Tap moves it
+ * along the user's cycle; long press opens the status (and quantity) picker.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun StatusBubble(item: Item, enabled: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val color = PriorityColors.of(item.priority)
+    val haptics = LocalHapticFeedback.current
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .semantics { contentDescription = "Status: ${item.status.replace('_', ' ')}" }
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .border(2.dp, color, CircleShape)
+                .background(
+                    when (item.status) {
+                        "done" -> color
+                        "in_progress" -> color.copy(alpha = 0.35f)
+                        else -> Color.Transparent
+                    },
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (item.status) {
+                "done" -> Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                "blocked" -> Icon(Icons.Filled.Block, null, tint = color, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/** One item row: bubble, title (with quantity), and due date / list name. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ItemRow(
+    item: Item,
+    canEdit: Boolean,
+    showList: Boolean,
+    onBubble: () -> Unit,
+    onLongPress: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val today = Format.today()
+    val due = Format.parseDate(item.dueDate)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onOpen, onLongClick = if (canEdit) onLongPress else null)
+            .padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusBubble(item, canEdit, onBubble, onLongPress)
+        Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                    color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (item.quantity > 1) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "×${item.quantity}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            val dueLabel = Format.due(item.dueDate, item.dueTime, today)
+            if (dueLabel != null || (showList && item.listName != null)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (dueLabel != null) {
+                        Text(
+                            dueLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                due != null && due < today && !item.done -> MaterialTheme.colorScheme.error
+                                due == today -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        if (item.recurrence != null) {
+                            Icon(Icons.Filled.Repeat, "Repeats", modifier = Modifier.padding(start = 3.dp).size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (showList && item.listName != null) {
+                        Spacer(Modifier.weight(1f))
+                        Text(item.listName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Long-press sheet: pick any status, and in shopping lists the quantity.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ItemActionsSheet(
+    item: Item,
+    shopping: Boolean,
+    onStatus: (String) -> Unit,
+    onQuantity: (Int) -> Unit,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(16.dp))
+            if (shopping) {
+                Text("Quantity", style = MaterialTheme.typography.labelLarge)
+                QuantityStepper(item.quantity, onQuantity)
+                Spacer(Modifier.height(16.dp))
+            }
+            Text("Status", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                STATUSES.forEach { (value, label) ->
+                    FilterChip(selected = item.status == value, onClick = { onStatus(value) }, label = { Text(label) })
+                }
+            }
+            TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End)) { Text("Open item") }
+        }
+    }
+}
+
+/** − n + with quick picks, for "Milk ×3". */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun QuantityStepper(quantity: Int, onChange: (Int) -> Unit) {
+    var value by remember(quantity) { mutableIntStateOf(quantity) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedIconButton(onClick = { if (value > 1) value -= 1 }) { Icon(Icons.Filled.Remove, "Less") }
+            Text("$value", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 20.dp))
+            OutlinedIconButton(onClick = { if (value < 999) value += 1 }) { Icon(Icons.Filled.Add, "More") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { onChange(value) }, enabled = value != quantity) { Text("Set") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1, 2, 3, 4, 6, 12).forEach { n ->
+                FilterChip(selected = quantity == n, onClick = { onChange(n) }, label = { Text("$n") })
+            }
+        }
+    }
+}
+
+/**
+ * Speech to text with the phone's recognizer, offline when it can. Returns
+ * a function that starts listening; `onText` gets what was heard.
+ */
+@Composable
+fun rememberVoiceInput(onText: (String) -> Unit): (() -> Unit)? {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onText)
+        }
+    }
+    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "What should I remember?")
+    }
+    return { runCatching { launcher.launch(intent) } }
+}
+
+/**
+ * The quick-add field with a mic button. `startWithVoice` opens the
+ * recognizer right away (the widget's mic).
+ */
+@Composable
+fun QuickAddField(
+    placeholder: String,
+    onAdd: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    startWithVoice: Boolean = false,
+    autoFocus: Boolean = true,
+) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val listen = rememberVoiceInput { heard -> text = if (text.isBlank()) heard else "$text $heard" }
+
+    LaunchedEffect(Unit) {
+        if (startWithVoice) listen?.invoke() else if (autoFocus) runCatching { focus.requestFocus() }
+    }
+
+    fun submit() {
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) {
+            onAdd(trimmed)
+            text = ""
+        }
+    }
+
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { submit() }),
+        trailingIcon = {
+            Row {
+                if (listen != null) IconButton(onClick = listen) { Icon(Icons.Filled.Mic, "Speak") }
+                IconButton(onClick = ::submit, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Add") }
+            }
+        },
+        modifier = modifier.fillMaxWidth().focusRequester(focus),
+    )
+}
+
+/** Quick add in a bottom sheet, from the + button. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickAddSheet(placeholder: String, hint: String, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding()) {
+            QuickAddField(placeholder = placeholder, onAdd = onAdd)
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+        }
+    }
+}
+
+/** A small grey heading above a group of rows. */
+@Composable
+fun GroupHeading(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, trailing: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+        Text(text, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.SemiBold)
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(trailing, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Centered grey text for an empty screen. */
+@Composable
+fun EmptyState(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    }
+}

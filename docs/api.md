@@ -102,7 +102,7 @@ for last), never an index, because clients may hide done items.
 
 | Method | Path | Body | Notes |
 | --- | --- | --- | --- |
-| POST | `/quick_add` | `text, list_id?, section_id?` | Parses `#list`, `/section`, `p1`-`p4`, `x3` (shopping) and a trailing date/time/repeat. Defaults to the Inbox. |
+| POST | `/quick_add` | `text, list_id?, section_id?, default_due_date?` | Parses `#list`, `/section`, `p1`-`p4`, `x3` (shopping) and a trailing date/time/repeat. Defaults to the Inbox. |
 | POST | `/lists/:list_id/items` | item fields, `section_id?` | Shopping lists reuse an item with the same name |
 | GET | `/items/:id` | | `{item, reminders, events}` |
 | PATCH | `/items/:id` | item fields | |
@@ -113,7 +113,9 @@ for last), never an index, because clients may hide done items.
 | POST | `/items/:id/add_back` | `quantity?` | Puts a past shopping item back, `times_added + 1` |
 
 Item fields you can set: `title`, `body` (Markdown), `priority` (1 = highest,
-4 = none), `due_date`, `due_time`, `quantity`, `recurrence`.
+4 = none), `due_date`, `due_time`, `quantity`, `recurrence`. On PATCH,
+`recurrence_text` ("every 2nd tue at 6pm") sets the repeat (and time) from
+text; a phrase the server can't read is a 422 `unreadable_repeat`.
 
 ```json
 {"id": "...", "list_id": "...", "section_id": null, "title": "Pay rent", "body": null,
@@ -125,7 +127,8 @@ Item fields you can set: `title`, `body` (Markdown), `priority` (1 = highest,
  "inserted_at": "...", "updated_at": "..."}
 ```
 
-`list_name` is present in agenda and search results and after quick add.
+`list_name` and `list_kind` are present in agenda and search results, item
+details and after quick add.
 
 **Past items** in a shopping list are its `done` items. Sort them by
 `times_added` (descending), then `completed_at` (newest first).

@@ -76,8 +76,11 @@ defmodule FantastodoWeb.Api.ApiJSON do
     }
 
     case item.list do
-      %Fantastodo.Todos.List{} = list -> Map.put(base, :list_name, list.name)
-      _ -> base
+      %Fantastodo.Todos.List{} = list ->
+        Map.merge(base, %{list_name: list.name, list_kind: list.kind})
+
+      _ ->
+        base
     end
   end
 

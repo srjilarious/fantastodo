@@ -120,5 +120,7 @@ docker compose -f docker-compose.prod.yml exec -T db \
 | `POSTMARK_API_KEY` or `SMTP_*` | no | Outgoing email |
 | `MAIL_FROM_ADDRESS`, `MAIL_REPLY_TO` | no | Email sender |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Google sign-in |
-| `FCM_SERVICE_ACCOUNT_JSON` | no | Android push through Firebase |
+| `FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE` | no | Android push through Firebase |
+| `UNIFIED_PUSH_AUTH_TOKENS` | no | `host=token,...` for UnifiedPush servers that need a bearer token |
+| `UNIFIED_PUSH_ALLOW_HTTP` | no | `true` accepts plain-http UnifiedPush endpoints (e.g. ntfy on your LAN) |
 | `POOL_SIZE` | no | Database connections, default 10 |

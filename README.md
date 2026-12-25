@@ -6,6 +6,10 @@ Todoist. Elixir + Phoenix LiveView, a JSON API, and an Android app in
 
 Plan and decisions: `tech-notes/plans/fantastodo/plan.md`.
 
+- Self-hosting (Docker, OIDC/Authentik, push): [docs/self-hosting.md](docs/self-hosting.md)
+- Android app: [docs/android.md](docs/android.md)
+- JSON API: [docs/api.md](docs/api.md)
+
 ## Running locally
 
 ```sh
