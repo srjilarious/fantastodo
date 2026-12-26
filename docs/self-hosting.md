@@ -25,6 +25,23 @@ todo.example.com {
 
 Migrations run automatically when the container starts.
 
+## Deploying to your own Docker host with `just deploy`
+
+`just deploy` builds the image on your machine and ships it over SSH, so
+the server needs no source checkout, build tools or registry:
+
+1. On the server, put a compose file and `.env` in `/opt/fantastodo`, with
+   the app service using `image: fantastodo:latest` and
+   `pull_policy: never` instead of `build: .` (otherwise like
+   `docker-compose.prod.yml`).
+2. Locally, `export FANTASTODO_DEPLOY_HOST=root@your-server` and run
+   `just deploy`. It needs a clean git tree, tags the image with the commit
+   sha, pipes it into `docker load` on the server, retags it `latest`, runs
+   `docker compose up -d` and waits for the app to answer.
+
+`just deploy-images`, `just deploy-rollback <sha>` and `just deploy-logs`
+cover the rest. Rolling back doesn't undo migrations.
+
 ## Sign-in with Authentik (or any OpenID Connect provider)
 
 Fantastodo speaks plain OpenID Connect, so Authentik, Keycloak, Pocket ID,
