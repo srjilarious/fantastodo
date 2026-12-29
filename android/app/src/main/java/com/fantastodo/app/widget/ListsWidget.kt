@@ -2,6 +2,9 @@ package com.fantastodo.app.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -28,7 +31,6 @@ import androidx.glance.currentState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.serialization.builtins.ListSerializer
 import androidx.glance.layout.Alignment
@@ -80,12 +82,20 @@ class ListsWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        writeState(context, id)
+        val container = (context.applicationContext as FantastodoApplication).container
+        val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
 
         provideContent {
-            val container = (context.applicationContext as FantastodoApplication).container
+            // The session loads its Glance state once, when it starts, so
+            // state written before this point never shows. Reload once the
+            // session is composing: update() then reaches it and redraws.
+            LaunchedEffect(Unit) { runCatching { refresh(context, id) } }
+
+            // Signed in or not comes straight from the session store, never
+            // from the saved widget state, which can lag behind a sign-in.
+            val session by container.store.session.collectAsState()
+            val signedIn = session != null
             val prefs = currentState<Preferences>()
-            val signedIn = prefs[SIGNED_IN] ?: false
             val sections = prefs[SECTIONS]
                 ?.let { runCatching { container.json.decodeFromString(sectionsSerializer, it) }.getOrNull() }
                 ?: emptyList()
@@ -94,7 +104,7 @@ class ListsWidget : GlanceAppWidget() {
                 if (!signedIn) {
                     Message("Sign in to Fantastodo", context)
                 } else {
-                    Content(context, sections)
+                    Content(context, widgetId, sections)
                 }
             }
         }
@@ -102,7 +112,6 @@ class ListsWidget : GlanceAppWidget() {
 
     companion object {
         private val SECTIONS = stringPreferencesKey("sections")
-        private val SIGNED_IN = booleanPreferencesKey("signed_in")
         private val sectionsSerializer = ListSerializer(WidgetSection.serializer())
 
         /** Reloads every Fantastodo widget from the server. */
@@ -124,7 +133,6 @@ class ListsWidget : GlanceAppWidget() {
 
             updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
                 prefs.toMutablePreferences().apply {
-                    this[SIGNED_IN] = signedIn
                     this[SECTIONS] = container.json.encodeToString(sectionsSerializer, sections)
                 }
             }
@@ -169,7 +177,7 @@ class ListsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Content(context: Context, sections: List<WidgetSection>) {
+    private fun Content(context: Context, widgetId: Int, sections: List<WidgetSection>) {
         val first = sections.firstOrNull()
         val rows = sections.flatMap { section ->
             listOf<Row_>(Row_.Heading(section)) +
@@ -202,6 +210,13 @@ class ListsWidget : GlanceAppWidget() {
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
                     modifier = GlanceModifier.size(36.dp).padding(6.dp)
                         .clickable(actionStartActivity(QuickAddActivity.intent(context, first?.listId, first?.name, voice = false))),
+                )
+                Image(
+                    provider = ImageProvider(R.drawable.ic_settings),
+                    contentDescription = "Choose lists",
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
+                    modifier = GlanceModifier.size(36.dp).padding(8.dp)
+                        .clickable(actionStartActivity(WidgetConfigActivity.intent(context, widgetId))),
                 )
             }
 

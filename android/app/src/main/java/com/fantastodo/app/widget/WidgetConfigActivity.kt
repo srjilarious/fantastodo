@@ -1,7 +1,9 @@
 package com.fantastodo.app.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -115,6 +117,18 @@ class WidgetConfigActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        /**
+         * Opens the list picker for a widget that's already placed (the
+         * widget's gear), since not every launcher offers "reconfigure".
+         * The data URI keeps each widget's PendingIntent distinct.
+         */
+        fun intent(context: Context, widgetId: Int): Intent =
+            Intent(context, WidgetConfigActivity::class.java)
+                .setData(Uri.parse("fantastodo-widget://configure/$widgetId"))
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
     }
 
     private fun flatten(lists: List<TodoList>, depth: Int): List<Pair<TodoList, Int>> =

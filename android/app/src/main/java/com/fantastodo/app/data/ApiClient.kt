@@ -121,6 +121,9 @@ class ApiClient(private val store: SessionStore, private val json: Json) {
             put("parent_id", parentId?.let(::JsonPrimitive) ?: JsonNull)
         }, "list", TodoList.serializer())
 
+    suspend fun createSection(listId: String, name: String): Section =
+        field("POST", "/api/lists/$listId/sections", buildJsonObject { put("name", name) }, "section", Section.serializer())
+
     suspend fun resetList(id: String) {
         execute("POST", "/api/lists/$id/reset", null)
     }

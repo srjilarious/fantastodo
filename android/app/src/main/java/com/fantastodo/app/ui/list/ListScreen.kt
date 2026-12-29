@@ -76,6 +76,7 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
     var showDone by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var addingSection by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Item?>(null) }
     var pastQuantityFor by remember { mutableStateOf<Item?>(null) }
     var pastQuery by remember { mutableStateOf("") }
@@ -127,6 +128,12 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
                             DropdownMenuItem(
                                 text = { Text(if (showDone) "Hide done" else "Show done") },
                                 onClick = { showDone = !showDone; menu = false },
+                            )
+                        }
+                        if (canEdit) {
+                            DropdownMenuItem(
+                                text = { Text("Add section") },
+                                onClick = { menu = false; addingSection = true },
                             )
                         }
                         if (list?.kind == "checklist" && canEdit) {
@@ -251,6 +258,16 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
         )
     }
 
+    if (addingSection) {
+        NewSectionDialog(
+            onDismiss = { addingSection = false },
+            onCreate = { name ->
+                addingSection = false
+                mutate { container.api.createSection(listId, name) }
+            },
+        )
+    }
+
     pastQuantityFor?.let { item ->
         AlertDialog(
             onDismissRequest = { pastQuantityFor = null },
@@ -288,4 +305,21 @@ private fun PastItemRow(item: Item, enabled: Boolean, onAdd: () -> Unit, onLongP
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun NewSectionDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New section") },
+        text = {
+            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
