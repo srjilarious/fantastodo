@@ -28,10 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -114,7 +117,10 @@ fun StatusBubble(item: Item, enabled: Boolean, onClick: () -> Unit, onLongClick:
     }
 }
 
-/** One item row: bubble, title (with quantity), and due date / list name. */
+/**
+ * One item row: an optional drag handle, bubble, title (with quantity), and
+ * due date / list name.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemRow(
@@ -124,16 +130,19 @@ fun ItemRow(
     onBubble: () -> Unit,
     onLongPress: () -> Unit,
     onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
     val today = Format.today()
     val due = Format.parseDate(item.dueDate)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onOpen, onLongClick = if (canEdit) onLongPress else null)
-            .padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = if (dragHandle != null) 0.dp else 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        dragHandle?.invoke()
         StatusBubble(item, canEdit, onBubble, onLongPress)
         Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,6 +194,7 @@ fun ItemRow(
 
 /**
  * Long-press sheet: pick any status, and in shopping lists the quantity.
+ * [onDelete], when given, adds a Delete button (the caller confirms).
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -195,6 +205,7 @@ fun ItemActionsSheet(
     onQuantity: (Int) -> Unit,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
@@ -211,7 +222,20 @@ fun ItemActionsSheet(
                     FilterChip(selected = item.status == value, onClick = { onStatus(value) }, label = { Text(label) })
                 }
             }
-            TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End)) { Text("Open item") }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Icon(Icons.Filled.Delete, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Delete")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onOpen) { Text("Open item") }
+            }
         }
     }
 }
@@ -320,8 +344,13 @@ fun QuickAddSheet(placeholder: String, hint: String, onAdd: (String) -> Unit, on
 
 /** A small grey heading above a group of rows. */
 @Composable
-fun GroupHeading(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, trailing: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+fun GroupHeading(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailing: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
         Text(text, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.SemiBold)
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
@@ -335,5 +364,18 @@ fun GroupHeading(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** The grip at the left of a row; [modifier] carries the drag gesture. */
+@Composable
+fun DragHandle(modifier: Modifier = Modifier) {
+    Box(modifier.size(width = 28.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+        Icon(
+            Icons.Filled.DragIndicator,
+            "Drag to move",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

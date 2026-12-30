@@ -124,6 +124,11 @@ class ApiClient(private val store: SessionStore, private val json: Json) {
     suspend fun createSection(listId: String, name: String): Section =
         field("POST", "/api/lists/$listId/sections", buildJsonObject { put("name", name) }, "section", Section.serializer())
 
+    /** Deletes a section; its items move to no section. */
+    suspend fun deleteSection(id: String) {
+        execute("DELETE", "/api/sections/$id", null)
+    }
+
     suspend fun resetList(id: String) {
         execute("POST", "/api/lists/$id/reset", null)
     }
@@ -147,6 +152,16 @@ class ApiClient(private val store: SessionStore, private val json: Json) {
     suspend fun deleteItem(id: String) {
         execute("DELETE", "/api/items/$id", null)
     }
+
+    /**
+     * Moves an item within its list: into `sectionId` (null for no section),
+     * landing before `beforeId` (null for last).
+     */
+    suspend fun moveItem(id: String, sectionId: String?, beforeId: String?): Item =
+        field("POST", "/api/items/$id/move", buildJsonObject {
+            put("section_id", sectionId?.let(::JsonPrimitive) ?: JsonNull)
+            put("before_id", beforeId?.let(::JsonPrimitive) ?: JsonNull)
+        }, "item", Item.serializer())
 
     /** `status` is todo, in_progress, blocked, done, or next (the user's bubble cycle). */
     suspend fun setStatus(id: String, status: String): Item =

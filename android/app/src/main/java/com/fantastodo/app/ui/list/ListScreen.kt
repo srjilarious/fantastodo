@@ -1,6 +1,14 @@
 package com.fantastodo.app.ui.list
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.fantastodo.app.ui.DragHandle
+import com.fantastodo.app.data.Section
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +88,11 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
     var actionsFor by remember { mutableStateOf<Item?>(null) }
     var pastQuantityFor by remember { mutableStateOf<Item?>(null) }
     var pastQuery by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<Item?>(null) }
+    var deletingSection by remember { mutableStateOf<Section?>(null) }
+    // While dragging (and until the server answers), the order on screen.
+    var dragRows by remember { mutableStateOf<List<ListRow>?>(null) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(listId, reloads) {
         try {
@@ -115,6 +128,52 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
     val list = current?.list
     val shopping = list?.isShopping == true
     val canEdit = list?.canEdit == true
+
+    val visible = current?.items.orEmpty().filter { item ->
+        when {
+            shopping -> !item.done
+            list?.kind == "notes" -> true
+            else -> showDone || !item.done
+        }
+    }
+    val baseRows = remember(current, visible) { current?.let { buildRows(it, visible) }.orEmpty() }
+    val rows = dragRows ?: baseRows
+
+    val reorder = rememberReorderState(
+        listState = listState,
+        canTarget = { key -> (dragRows ?: baseRows).any { it.key == key } },
+        onMove = { from, to ->
+            val order = (dragRows ?: baseRows).toMutableList()
+            val fromIndex = order.indexOfFirst { it.key == from }
+            val toIndex = order.indexOfFirst { it.key == to }
+            if (fromIndex >= 0 && toIndex >= 0) {
+                order.add(toIndex, order.removeAt(fromIndex))
+                dragRows = order
+            }
+        },
+        onDrop = { key ->
+            val order = dragRows
+            val index = order?.indexOfFirst { it.key == key } ?: -1
+            val moved = (order?.getOrNull(index) as? ListRow.Entry)?.item
+            if (order == null || moved == null || order.map { it.key } == baseRows.map { it.key }) {
+                dragRows = null
+            } else {
+                val sectionId = order.subList(0, index).filterIsInstance<ListRow.Heading>().lastOrNull()?.section?.id
+                val beforeId = (order.getOrNull(index + 1) as? ListRow.Entry)?.item?.id
+                scope.launch {
+                    try {
+                        container.api.moveItem(moved.id, sectionId, beforeId)
+                        detail = container.api.list(listId)
+                        container.changed()
+                    } catch (e: ApiException) {
+                        snackbar.showSnackbar(e.displayMessage())
+                    } finally {
+                        dragRows = null
+                    }
+                }
+            }
+        },
+    )
 
     Scaffold(
         topBar = {
@@ -160,14 +219,6 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
         ) {
             if (current == null) return@PullToRefreshBox
 
-            val visible = current.items.filter { item ->
-                when {
-                    shopping -> !item.done
-                    list?.kind == "notes" -> true
-                    else -> showDone || !item.done
-                }
-            }
-            val bySection = visible.groupBy { it.sectionId }
             val past = if (shopping) {
                 current.items
                     .filter { it.done && (pastQuery.isBlank() || it.title.contains(pastQuery.trim(), ignoreCase = true)) }
@@ -176,26 +227,44 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
                 emptyList()
             }
 
-            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
-                val row: @Composable (Item) -> Unit = { item ->
-                    ItemRow(
-                        item = item,
-                        canEdit = canEdit,
-                        showList = false,
-                        onBubble = { mutate { container.api.setStatus(item.id, "next") } },
-                        onLongPress = { actionsFor = item },
-                        onOpen = { openItem(item.id) },
-                    )
-                }
-
-                val unsectioned = bySection[null].orEmpty()
-                items(unsectioned, key = { it.id }) { row(it) }
-
-                current.sections.forEach { section ->
-                    item(key = "section-" + section.id) {
-                        GroupHeading(section.name, trailing = bySection[section.id]?.size?.toString())
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
+                items(rows, key = { it.key }) { row ->
+                    when (row) {
+                        is ListRow.Heading -> SectionHeading(
+                            row = row,
+                            canEdit = canEdit,
+                            onDelete = { deletingSection = row.section },
+                            modifier = Modifier.animateItem(),
+                        )
+                        is ListRow.Entry -> {
+                            val item = row.item
+                            val dragging = reorder.draggingKey == row.key
+                            val elevation by animateDpAsState(if (dragging) 8.dp else 0.dp, label = "drag-elevation")
+                            Surface(
+                                color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+                                shadowElevation = elevation,
+                                modifier = if (dragging) {
+                                    Modifier.zIndex(1f).graphicsLayer { translationY = reorder.draggingOffset }
+                                } else {
+                                    Modifier.animateItem()
+                                },
+                            ) {
+                                ItemRow(
+                                    item = item,
+                                    canEdit = canEdit,
+                                    showList = false,
+                                    onBubble = { mutate { container.api.setStatus(item.id, "next") } },
+                                    onLongPress = { actionsFor = item },
+                                    onOpen = { openItem(item.id) },
+                                    dragHandle = if (canEdit) {
+                                        { DragHandle(Modifier.reorderHandle(reorder, row.key)) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+                        }
                     }
-                    items(bySection[section.id].orEmpty(), key = { it.id }) { row(it) }
                 }
 
                 if (visible.isEmpty() && !shopping) {
@@ -255,6 +324,37 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
             },
             onOpen = { actionsFor = null; openItem(item.id) },
             onDismiss = { actionsFor = null },
+            onDelete = { actionsFor = null; deleting = item },
+        )
+    }
+
+    deleting?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"${item.title}\"?") },
+            text = { Text("It and its history are removed for everyone who can see the list.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    mutate { container.api.deleteItem(item.id) }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+
+    deletingSection?.let { section ->
+        AlertDialog(
+            onDismissRequest = { deletingSection = null },
+            title = { Text("Delete section \"${section.name}\"?") },
+            text = { Text("Its items stay in the list, with no section.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletingSection = null
+                    mutate { container.api.deleteSection(section.id) }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deletingSection = null }) { Text("Cancel") } },
         )
     }
 
@@ -307,6 +407,37 @@ private fun PastItemRow(item: Item, enabled: Boolean, onAdd: () -> Unit, onLongP
     }
 }
 
+/** A section's heading with its open count; editors get a menu to delete it. */
+@Composable
+private fun SectionHeading(row: ListRow.Heading, canEdit: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        GroupHeading(
+            row.section.name,
+            trailing = row.count.takeIf { it > 0 }?.toString(),
+            modifier = Modifier.weight(1f),
+        )
+        if (canEdit) {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        "Section options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Delete section") },
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun NewSectionDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
@@ -322,4 +453,30 @@ private fun NewSectionDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A row of the list screen in order: section headings and the items under them. */
+sealed interface ListRow {
+    val key: String
+
+    data class Entry(val item: Item) : ListRow {
+        override val key get() = item.id
+    }
+
+    data class Heading(val section: Section, val count: Int) : ListRow {
+        override val key get() = "section-" + section.id
+    }
+}
+
+/** Unsectioned items first, then each section's heading and items. */
+private fun buildRows(detail: ListDetail, visible: List<Item>): List<ListRow> {
+    val bySection = visible.groupBy { it.sectionId }
+    return buildList {
+        bySection[null].orEmpty().forEach { add(ListRow.Entry(it)) }
+        detail.sections.forEach { section ->
+            val items = bySection[section.id].orEmpty()
+            add(ListRow.Heading(section, items.size))
+            items.forEach { add(ListRow.Entry(it)) }
+        }
+    }
 }

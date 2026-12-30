@@ -83,6 +83,9 @@ service account, so FCM suits a single instance; UnifiedPush works with any.
 - Today, Upcoming, Assigned to me and Search; the list tree in the drawer.
 - Tap the bubble to finish an item; long press for status, quantity
   (shopping lists) and more.
+- In a list, drag an item by the grip at its left to reorder it or move it
+  into another section; delete it from the long-press sheet. A section's
+  ⋮ menu deletes the section (its items stay, with no section).
 - Shopping lists show past items ranked by how often they're bought; tap one
   to add it back, long press to pick a quantity.
 - Quick add understands the same syntax as the website ("Milk x3",
