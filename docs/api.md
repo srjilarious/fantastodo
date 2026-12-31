@@ -65,8 +65,13 @@ A user looks like this:
 
 ```json
 {"id": "...", "email": "a@b.co", "display_name": "Alice", "timezone": "America/Chicago",
- "status_cycle": "todo_done", "auto_reminder_minutes": 0, "today": "2026-12-12"}
+ "status_cycle": "todo_done", "auto_reminder_minutes": 0, "ai_sort": false,
+ "today": "2026-12-12"}
 ```
+
+`ai_sort` is true when the user has saved a Claude or OpenAI API key for AI
+sorting (on the website's Settings page; the API doesn't take keys). Show the
+wand buttons only then.
 
 ## Lists and sections
 
@@ -102,7 +107,7 @@ for last), never an index, because clients may hide done items.
 
 | Method | Path | Body | Notes |
 | --- | --- | --- | --- |
-| POST | `/quick_add` | `text, list_id?, section_id?, default_due_date?` | Parses `#list`, `/section`, `p1`-`p4`, `x3` (shopping) and a trailing date/time/repeat. Defaults to the Inbox. |
+| POST | `/quick_add` | `text, list_id?, section_id?, default_due_date?, sort?` | Parses `#list`, `/section`, `p1`-`p4`, `x3` (shopping) and a trailing date/time/repeat. Defaults to the Inbox. With `sort: true`, see AI sorting below. Returns `{item, sorting}`. |
 | POST | `/lists/:list_id/items` | item fields, `section_id?` | Shopping lists reuse an item with the same name |
 | GET | `/items/:id` | | `{item, reminders, events}` |
 | PATCH | `/items/:id` | item fields | |
@@ -111,6 +116,7 @@ for last), never an index, because clients may hide done items.
 | POST | `/items/:id/move` | `list_id?, section_id, before_id` | |
 | POST | `/items/:id/assign` | `assignee_id` (null to clear) | Must be a member of the list; they get a push |
 | POST | `/items/:id/add_back` | `quantity?` | Puts a past shopping item back, `times_added + 1` |
+| POST | `/items/:id/sort` | | 202: queues an AI sort of the item (`ai_sort` becomes `pending`). 422 `ai_not_configured` without a saved key |
 
 Item fields you can set: `title`, `body` (Markdown), `priority` (1 = highest,
 4 = none), `due_date`, `due_time`, `quantity`, `recurrence`. On PATCH,
@@ -123,9 +129,27 @@ text; a phrase the server can't read is a 422 `unreadable_repeat`.
  "due_date": "2027-01-01", "due_time": "09:00",
  "recurrence": {"type": "monthly_day", "every": 1, "day": 1},
  "recurrence_text": "every month on the 1st", "recurrence_needs_review": false,
- "assignee_id": null, "completed_at": null, "list_name": "Home",
+ "assignee_id": null, "ai_sort": null, "completed_at": null, "list_name": "Home",
  "inserted_at": "...", "updated_at": "..."}
 ```
+
+`ai_sort` is `"pending"` while an AI sort is queued, `"failed"` if the last
+one failed (the reason is in the item's events), and null otherwise.
+
+### AI sorting
+
+`POST /quick_add` with `sort: true` adds the text exactly as given (no
+quick-add parsing) to `list_id` (default: the Inbox) and `section_id`, marks
+it `ai_sort: "pending"` and answers `{item, sorting: true}` straight away. In
+the background the server asks the user's LLM to split it into items and
+file each one in an existing list and section they can edit; the first
+resulting item keeps the original's id. Items it can't place stay where the
+capture is. List clients see the changes through the usual realtime
+messages. If AI sorting isn't set up, the call is a plain quick add with
+`sorting: false`, so a queued offline capture is never lost.
+
+On failure the item stays, becomes `ai_sort: "failed"` with an `ai_sort`
+event `{"state": "failed", "reason": ...}`, and the user gets a push.
 
 `list_name` and `list_kind` are present in agenda and search results, item
 details and after quick add.

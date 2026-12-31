@@ -60,7 +60,7 @@ config :fantastodo, allow_registration: true, oidc_only: false
 config :fantastodo, Oban,
   engine: Oban.Engines.Basic,
   repo: Fantastodo.Repo,
-  queues: [default: 10, reminders: 10],
+  queues: [default: 10, reminders: 10, ai: 5],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
     {Oban.Plugins.Cron, crontab: [{"* * * * *", Fantastodo.Reminders.SweepWorker}]}

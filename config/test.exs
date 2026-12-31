@@ -46,3 +46,6 @@ config :phoenix,
 
 # Run Oban jobs inline in tests.
 config :fantastodo, Oban, testing: :manual
+
+# AI sorting calls go to Req.Test stubs named Fantastodo.Ai.
+config :fantastodo, :ai_req_options, plug: {Req.Test, Fantastodo.Ai}

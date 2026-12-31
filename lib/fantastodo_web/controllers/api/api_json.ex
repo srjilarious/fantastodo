@@ -12,6 +12,7 @@ defmodule FantastodoWeb.Api.ApiJSON do
       timezone: User.timezone(user),
       status_cycle: user.status_cycle,
       auto_reminder_minutes: user.auto_reminder_minutes,
+      ai_sort: User.ai_configured?(user),
       today: User.today(user)
     }
   end
@@ -70,6 +71,7 @@ defmodule FantastodoWeb.Api.ApiJSON do
       recurrence_text: item.recurrence && Recurrence.describe(item.recurrence),
       recurrence_needs_review: item.recurrence == nil and item.todoist_recurrence != nil,
       assignee_id: item.assignee_id,
+      ai_sort: item.ai_sort,
       completed_at: item.completed_at,
       inserted_at: item.inserted_at,
       updated_at: item.updated_at

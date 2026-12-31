@@ -113,6 +113,22 @@ defmodule FantastodoWeb.ItemComponents do
           >
             ×{@item.quantity}
           </span>
+          <span
+            :if={@item.ai_sort == :pending}
+            id={"ai-sort-#{@item.id}"}
+            class="ml-1 inline-flex items-center gap-0.5 text-xs text-primary animate-pulse"
+            title="Waiting for AI sorting"
+          >
+            <.icon name="hero-sparkles-micro" class="size-3.5" /> sorting
+          </span>
+          <span
+            :if={@item.ai_sort == :failed}
+            id={"ai-sort-#{@item.id}"}
+            class="ml-1 inline-flex items-center gap-0.5 text-xs text-error"
+            title="AI sorting failed; open the item for the reason"
+          >
+            <.icon name="hero-sparkles-micro" class="size-3.5" /> sort failed
+          </span>
         </div>
         <div
           :if={@list.kind == :notes and @item.body not in [nil, ""]}
@@ -294,6 +310,7 @@ defmodule FantastodoWeb.ItemComponents do
   attr :repeat_error, :string, default: nil
   attr :can_edit, :boolean, default: true
   attr :member_options, :list, default: []
+  attr :ai_enabled, :boolean, default: false
 
   @doc "The item editor on the right (full screen on phones)."
   def item_drawer(assigns) do
@@ -312,6 +329,18 @@ defmodule FantastodoWeb.ItemComponents do
           {@item.list.name}{@item.section && " / #{@item.section.name}"}
         </.link>
         <div class="flex-1" />
+        <button
+          :if={@can_edit and @ai_enabled}
+          id="ai-sort-item"
+          type="button"
+          phx-click="ai_sort_item"
+          phx-value-id={@item.id}
+          disabled={@item.ai_sort == :pending}
+          class="rounded p-1 hover:bg-base-200 text-primary disabled:opacity-40"
+          title="AI sort: split and file this item"
+        >
+          <.icon name="hero-sparkles" class="size-4" />
+        </button>
         <button
           :if={@can_edit}
           type="button"
@@ -744,6 +773,11 @@ defmodule FantastodoWeb.ItemComponents do
     do: "Added back (×#{q})"
 
   def describe_event(%{kind: :readded}), do: "Added back"
+
+  def describe_event(%{kind: :ai_sort, data: %{"state" => "failed"} = data}),
+    do: "AI sort failed" <> if(data["reason"], do: ": #{data["reason"]}", else: "")
+
+  def describe_event(%{kind: :ai_sort}), do: "Queued for AI sorting"
 
   def describe_event(%{kind: :completed, data: %{"next_due_date" => next}}) do
     "Completed; next due #{next |> Date.from_iso8601!() |> Calendar.strftime("%a %b %-d")}"

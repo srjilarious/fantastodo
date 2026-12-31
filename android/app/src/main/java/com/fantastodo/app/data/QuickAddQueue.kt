@@ -23,6 +23,8 @@ data class PendingAdd(
     val text: String,
     val listId: String? = null,
     val defaultDueDate: String? = null,
+    /** Made with the wand: sort it with AI once it's sent. */
+    val sort: Boolean = false,
 )
 
 /**
@@ -74,14 +76,14 @@ class QuickAddWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
         for (entry in container.quickAddQueue.pending()) {
             try {
-                container.api.quickAdd(entry.text, entry.listId, defaultDueDate = entry.defaultDueDate)
+                container.api.quickAdd(entry.text, entry.listId, defaultDueDate = entry.defaultDueDate, sort = entry.sort)
                 container.quickAddQueue.remove(entry.id)
             } catch (e: ApiException) {
                 if (e.isNetwork || e.status >= 500) return Result.retry()
                 // The server refused it for good (say, the list is gone): put
                 // it in the Inbox instead so the words aren't lost.
                 if (entry.listId != null) {
-                    runCatching { container.api.quickAdd(entry.text, null) }
+                    runCatching { container.api.quickAdd(entry.text, null, sort = entry.sort) }
                 }
                 container.quickAddQueue.remove(entry.id)
             }

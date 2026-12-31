@@ -1,14 +1,15 @@
 defmodule FantastodoWeb.PreferencesLive do
   @moduledoc """
   Everyday settings: display name, timezone, what a click on a status
-  bubble does, automatic reminders, and browser notifications (the
-  `PushSetup` hook). Email and password live on the account page
+  bubble does, automatic reminders, browser notifications (the
+  `PushSetup` hook) and AI sorting (provider, model and API key). Email and password live on the account page
   (`UserLive.Settings`), which needs a recent login. Lives in the
   `:require_authenticated_user` live_session.
   """
   use FantastodoWeb, :live_view
 
-  alias Fantastodo.{Accounts, Push}
+  alias Fantastodo.{Accounts, Ai, Push}
+  alias Fantastodo.Accounts.User
   alias Fantastodo.Push.WebPush
 
   @impl true
@@ -19,6 +20,7 @@ defmodule FantastodoWeb.PreferencesLive do
      assign(socket,
        page_title: "Settings",
        form: to_form(Accounts.change_user_preferences(user)),
+       ai_form: ai_form(user),
        timezones: Tzdata.zone_list(),
        push_enabled: WebPush.enabled?(),
        vapid_key: WebPush.public_key(),
@@ -92,6 +94,60 @@ defmodule FantastodoWeb.PreferencesLive do
 
       {:error, changeset} ->
         {:noreply, assign(socket, form: to_form(changeset))}
+    end
+  end
+
+  def handle_event("ai_change", %{"ai" => params}, socket) do
+    form =
+      socket.assigns.current_scope.user
+      |> Accounts.change_user_ai(params)
+      |> to_form(as: :ai)
+
+    {:noreply, assign(socket, ai_form: form)}
+  end
+
+  def handle_event("save_ai", %{"ai" => params}, socket) do
+    scope = socket.assigns.current_scope
+
+    case Accounts.update_user_ai(scope.user, params) do
+      {:ok, user} ->
+        {:noreply,
+         socket
+         |> assign(current_scope: %{scope | user: user}, ai_form: ai_form(user))
+         |> put_flash(:info, "AI sorting is on")}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, ai_form: to_form(changeset, as: :ai))}
+    end
+  end
+
+  def handle_event("clear_ai", _params, socket) do
+    scope = socket.assigns.current_scope
+    {:ok, user} = Accounts.clear_user_ai(scope.user)
+
+    {:noreply,
+     socket
+     |> assign(current_scope: %{scope | user: user}, ai_form: ai_form(user))
+     |> put_flash(:info, "AI sorting is off and the API key is deleted")}
+  end
+
+  defp ai_form(user) do
+    user
+    |> Accounts.change_user_ai(%{ai_provider: user.ai_provider || :anthropic})
+    |> to_form(as: :ai)
+  end
+
+  defp model_placeholder(form) do
+    case Ai.default_model(provider(form)) do
+      nil -> "Model name, e.g. from platform.openai.com/docs/models"
+      model -> "Default: " <> model
+    end
+  end
+
+  defp provider(form) do
+    case form[:ai_provider].value do
+      value when value in [:openai, "openai"] -> :openai
+      _ -> :anthropic
     end
   end
 
@@ -193,6 +249,71 @@ defmodule FantastodoWeb.PreferencesLive do
               Turn on for this browser
             </button>
         <% end %>
+      </section>
+
+      <section id="ai-setup" class="mt-10 rounded-box border border-base-300 p-4">
+        <h2 class="flex items-center gap-2 font-semibold">
+          <.icon name="hero-sparkles" class="size-5 text-primary" /> AI sorting
+        </h2>
+        <p class="mt-1 text-sm opacity-70">
+          The wand button (and "AI sort" on any item) sends the item's text and the names of
+          your lists and sections to Claude or OpenAI with your own API key. It splits the
+          capture into items and files each one, so "milk and eggs for Target, and paper towels
+          for Costco" lands in the right sections of your groceries list. It only uses lists and
+          sections you already have, and only runs when you ask.
+        </p>
+        <.form
+          for={@ai_form}
+          id="ai-form"
+          phx-change="ai_change"
+          phx-submit="save_ai"
+          class="mt-4 space-y-3"
+        >
+          <.input
+            field={@ai_form[:ai_provider]}
+            type="select"
+            label="Provider"
+            options={[{"Claude (Anthropic)", :anthropic}, {"OpenAI", :openai}]}
+          />
+          <.input
+            field={@ai_form[:ai_model]}
+            label="Model"
+            placeholder={model_placeholder(@ai_form)}
+            autocomplete="off"
+          />
+          <.input
+            field={@ai_form[:ai_api_key]}
+            type="password"
+            label={
+              if User.ai_configured?(@current_scope.user),
+                do: "API key (saved; leave blank to keep it)",
+                else: "API key"
+            }
+            placeholder={if provider(@ai_form) == :openai, do: "sk-…", else: "sk-ant-…"}
+            autocomplete="off"
+          />
+          <p class="text-xs opacity-60">
+            Stored encrypted on this server. Get a key at
+            <%= if provider(@ai_form) == :openai do %>
+              platform.openai.com.
+            <% else %>
+              console.anthropic.com (API keys).
+            <% end %>
+          </p>
+          <div class="flex gap-2">
+            <.button variant="primary" phx-disable-with="Saving…">Save</.button>
+            <button
+              :if={User.ai_configured?(@current_scope.user)}
+              id="ai-clear"
+              type="button"
+              phx-click="clear_ai"
+              data-confirm="Turn off AI sorting and delete the saved API key?"
+              class="btn btn-ghost"
+            >
+              Turn off
+            </button>
+          </div>
+        </.form>
       </section>
     </Layouts.app>
     """

@@ -360,6 +360,7 @@ private fun describe(event: ItemEvent): String {
         "moved" -> "Moved"
         "readded" -> "Added back" + (data("quantity")?.let { " ×$it" } ?: "")
         "assigned" -> data("assignee")?.let { "Assigned to $it" } ?: "Unassigned"
+        "ai_sort" -> if (data("state") == "failed") "AI sort failed" + (data("reason")?.let { ": $it" } ?: "") else "Queued for AI sorting"
         else -> "Edited"
     }
     val who = event.user?.let { " · $it" } ?: ""

@@ -5,11 +5,23 @@ defmodule Fantastodo.Todos.ItemEvent do
   `data` holds the details, e.g. `%{"from" => "todo", "to" => "done"}` for a
   status change. A repeating item that is finished gets a `:completed`
   event (`%{"due_date" => ..., "next_due_date" => ...}`) instead of
-  becoming done, so its completions live only here.
+  becoming done, so its completions live only here. `:ai_sort` records an
+  AI sort being asked for (`%{"state" => "pending"}`) or failing
+  (`%{"state" => "failed", "reason" => ...}`).
   """
   use Ecto.Schema
 
-  @kinds [:created, :status, :completed, :edited, :moved, :imported, :readded, :assigned]
+  @kinds [
+    :created,
+    :status,
+    :completed,
+    :edited,
+    :moved,
+    :imported,
+    :readded,
+    :assigned,
+    :ai_sort
+  ]
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id

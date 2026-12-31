@@ -17,6 +17,8 @@ data class Me(
     val timezone: String = "Etc/UTC",
     val statusCycle: String = "todo_done",
     val autoReminderMinutes: Int? = null,
+    /** AI sorting is set up (an API key is saved on the server). */
+    val aiSort: Boolean = false,
     val today: String = "",
 )
 
@@ -76,6 +78,8 @@ data class Item(
     val recurrenceText: String? = null,
     val recurrenceNeedsReview: Boolean = false,
     val assigneeId: String? = null,
+    /** "pending" while an AI sort is queued, "failed" if the last one failed. */
+    val aiSort: String? = null,
     val completedAt: String? = null,
     val listName: String? = null,
     val listKind: String? = null,

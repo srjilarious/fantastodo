@@ -21,6 +21,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,8 @@ fun AgendaScreen(
     @Suppress("UNUSED_PARAMETER") navigate: (String) -> Unit,
 ) {
     val container = rememberContainer()
+    val session by container.store.session.collectAsState()
+    val aiSort = session?.me?.aiSort == true
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var agenda by remember { mutableStateOf<Agenda?>(null) }
@@ -155,6 +158,16 @@ fun AgendaScreen(
                 }
             },
             onDismiss = { adding = false },
+            onSort = if (aiSort) {
+                { text ->
+                    scope.launch {
+                        container.quickAdd(text, null, sort = true).message?.let { snackbar.showSnackbar(it) }
+                        reloads++
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -166,6 +179,11 @@ fun AgendaScreen(
             onQuantity = {},
             onOpen = { actionsFor = null; openItem(item.id) },
             onDismiss = { actionsFor = null },
+            onAiSort = if (aiSort) {
+                { actionsFor = null; mutate { container.api.sortItem(item.id) } }
+            } else {
+                null
+            },
         )
     }
 }

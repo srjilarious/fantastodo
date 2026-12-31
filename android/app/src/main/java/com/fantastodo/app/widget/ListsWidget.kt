@@ -73,7 +73,8 @@ private sealed interface Row_ {
 /**
  * Home screen widget showing the open items of the lists picked for it.
  * Tap a bubble to finish an item, a list name to open it, + or the mic to
- * quick add to the first list.
+ * quick add to the first list, or the wand (with AI sorting set up) to speak
+ * a capture that AI splits and files.
  */
 class ListsWidget : GlanceAppWidget() {
     // The items live in Glance's per-widget state: refresh() writes them and
@@ -104,7 +105,7 @@ class ListsWidget : GlanceAppWidget() {
                 if (!signedIn) {
                     Message("Sign in to Fantastodo", context)
                 } else {
-                    Content(context, widgetId, sections)
+                    Content(context, widgetId, sections, aiSort = session?.me?.aiSort == true)
                 }
             }
         }
@@ -177,7 +178,7 @@ class ListsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Content(context: Context, widgetId: Int, sections: List<WidgetSection>) {
+    private fun Content(context: Context, widgetId: Int, sections: List<WidgetSection>, aiSort: Boolean) {
         val first = sections.firstOrNull()
         val rows = sections.flatMap { section ->
             listOf<Row_>(Row_.Heading(section)) +
@@ -197,6 +198,16 @@ class ListsWidget : GlanceAppWidget() {
                     style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp),
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(openIntent(context, first?.listId))),
                 )
+                if (aiSort) {
+                    // Speak into the Inbox, then AI splits and files it.
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_wand),
+                        contentDescription = "Speak, then sort with AI",
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+                        modifier = GlanceModifier.size(36.dp).padding(6.dp)
+                            .clickable(actionStartActivity(QuickAddActivity.intent(context, null, null, voice = true, sort = true))),
+                    )
+                }
                 Image(
                     provider = ImageProvider(R.drawable.ic_mic),
                     contentDescription = "Speak an item",

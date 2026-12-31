@@ -1,7 +1,7 @@
 defmodule FantastodoWeb.Api.ItemController do
   use FantastodoWeb, :controller
 
-  alias Fantastodo.{DateText, QuickAdd, Reminders, Todos}
+  alias Fantastodo.{Ai, DateText, QuickAdd, Reminders, Todos}
   alias Fantastodo.Accounts.User
   alias FantastodoWeb.Api.{ApiJSON, FallbackController}
 
@@ -48,22 +48,57 @@ defmodule FantastodoWeb.Api.ItemController do
   def quick_add(conn, %{"text" => text} = params) when is_binary(text) do
     scope = conn.assigns.current_scope
 
-    if String.trim(text) == "" do
-      FallbackController.error(conn, :unprocessable_entity, "invalid", "text is empty")
-    else
-      list = params["list_id"] && Todos.get_list!(scope, params["list_id"])
+    cond do
+      String.trim(text) == "" ->
+        FallbackController.error(conn, :unprocessable_entity, "invalid", "text is empty")
 
-      default_due =
-        case Date.from_iso8601(params["default_due_date"] || "") do
-          {:ok, date} -> date
-          _ -> nil
+      params["sort"] in [true, "true"] ->
+        list = params["list_id"] && Todos.get_list!(scope, params["list_id"])
+
+        with {:ok, item, sorting?} <-
+               Ai.capture(scope, text, list: list, section_id: params["section_id"]) do
+          conn |> put_status(:created) |> json(%{item: ApiJSON.item(item), sorting: sorting?})
         end
 
-      options = [list: list, section_id: params["section_id"], default_due: default_due]
+      true ->
+        quick_add_plain(conn, scope, text, params)
+    end
+  end
 
-      with {:ok, item} <- QuickAdd.add(scope, text, options) do
-        conn |> put_status(:created) |> json(%{item: ApiJSON.item(item)})
+  defp quick_add_plain(conn, scope, text, params) do
+    list = params["list_id"] && Todos.get_list!(scope, params["list_id"])
+
+    default_due =
+      case Date.from_iso8601(params["default_due_date"] || "") do
+        {:ok, date} -> date
+        _ -> nil
       end
+
+    options = [list: list, section_id: params["section_id"], default_due: default_due]
+
+    with {:ok, item} <- QuickAdd.add(scope, text, options) do
+      conn |> put_status(:created) |> json(%{item: ApiJSON.item(item), sorting: false})
+    end
+  end
+
+  @doc """
+  Queues an AI sort of the item (202). A 422 `ai_not_configured` means the
+  user hasn't saved an API key.
+  """
+  def sort(conn, %{"id" => id}) do
+    scope = conn.assigns.current_scope
+
+    case Ai.request_sort(scope, Todos.get_item!(scope, id)) do
+      {:ok, item} ->
+        conn |> put_status(:accepted) |> json(%{item: ApiJSON.item(item)})
+
+      {:error, :not_configured} ->
+        FallbackController.error(
+          conn,
+          :unprocessable_entity,
+          "ai_not_configured",
+          "Set up AI sorting in Settings first"
+        )
     end
   end
 

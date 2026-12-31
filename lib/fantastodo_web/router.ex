@@ -65,6 +65,7 @@ defmodule FantastodoWeb.Router do
     post "/items/:id/move", ItemController, :move
     post "/items/:id/assign", ItemController, :assign
     post "/items/:id/add_back", ItemController, :add_back
+    post "/items/:id/sort", ItemController, :sort
 
     post "/items/:item_id/reminders", ReminderController, :create
     delete "/reminders/:id", ReminderController, :delete

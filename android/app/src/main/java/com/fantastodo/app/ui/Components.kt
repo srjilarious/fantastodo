@@ -5,6 +5,11 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -54,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -164,6 +171,7 @@ fun ItemRow(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+                if (item.aiSort != null) AiSortMark(item.aiSort)
             }
             val dueLabel = Format.due(item.dueDate, item.dueTime, today)
             if (dueLabel != null || (showList && item.listName != null)) {
@@ -194,7 +202,8 @@ fun ItemRow(
 
 /**
  * Long-press sheet: pick any status, and in shopping lists the quantity.
- * [onDelete], when given, adds a Delete button (the caller confirms).
+ * [onDelete], when given, adds a Delete button (the caller confirms);
+ * [onAiSort], an "AI sort" button.
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -206,6 +215,7 @@ fun ItemActionsSheet(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onAiSort: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
@@ -234,6 +244,13 @@ fun ItemActionsSheet(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (onAiSort != null) {
+                    TextButton(onClick = onAiSort, enabled = item.aiSort != "pending") {
+                        Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("AI sort")
+                    }
+                }
                 TextButton(onClick = onOpen) { Text("Open item") }
             }
         }
@@ -291,6 +308,7 @@ fun QuickAddField(
     modifier: Modifier = Modifier,
     startWithVoice: Boolean = false,
     autoFocus: Boolean = true,
+    onSort: ((String) -> Unit)? = null,
 ) {
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -300,10 +318,10 @@ fun QuickAddField(
         if (startWithVoice) listen?.invoke() else if (autoFocus) runCatching { focus.requestFocus() }
     }
 
-    fun submit() {
+    fun submit(handler: (String) -> Unit = onAdd) {
         val trimmed = text.trim()
         if (trimmed.isNotEmpty()) {
-            onAdd(trimmed)
+            handler(trimmed)
             text = ""
         }
     }
@@ -318,20 +336,50 @@ fun QuickAddField(
         trailingIcon = {
             Row {
                 if (listen != null) IconButton(onClick = listen) { Icon(Icons.Filled.Mic, "Speak") }
-                IconButton(onClick = ::submit, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Add") }
+                if (onSort != null) {
+                    IconButton(onClick = { submit(onSort) }, enabled = text.isNotBlank()) {
+                        Icon(Icons.Filled.AutoFixHigh, "Add and sort with AI")
+                    }
+                }
+                IconButton(onClick = { submit() }, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Add") }
             }
         },
         modifier = modifier.fillMaxWidth().focusRequester(focus),
     )
 }
 
+/** The wand by a row's title: an AI sort is queued (pulsing) or failed (red). */
+@Composable
+fun AiSortMark(state: String) {
+    val failed = state == "failed"
+    val pulse = rememberInfiniteTransition(label = "ai-sort")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "ai-sort-alpha",
+    )
+    Icon(
+        Icons.Filled.AutoFixHigh,
+        if (failed) "AI sort failed" else "Sorting with AI",
+        tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 6.dp).size(16.dp).alpha(if (failed) 1f else alpha),
+    )
+}
+
 /** Quick add in a bottom sheet, from the + button. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuickAddSheet(placeholder: String, hint: String, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+fun QuickAddSheet(
+    placeholder: String,
+    hint: String,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSort: ((String) -> Unit)? = null,
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding()) {
-            QuickAddField(placeholder = placeholder, onAdd = onAdd)
+            QuickAddField(placeholder = placeholder, onAdd = onAdd, onSort = onSort)
             Text(
                 hint,
                 style = MaterialTheme.typography.bodySmall,

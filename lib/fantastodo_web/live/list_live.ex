@@ -20,7 +20,7 @@ defmodule FantastodoWeb.ListLive do
   import FantastodoWeb.TodoComponents
   import FantastodoWeb.ItemComponents
 
-  alias Fantastodo.{Accounts, DateText, QuickAdd, Reminders, Sharing, Todos}
+  alias Fantastodo.{Accounts, Ai, DateText, QuickAdd, Reminders, Sharing, Todos}
   alias Fantastodo.Accounts.User
   alias Fantastodo.Todos.{Item, List}
 
@@ -56,7 +56,8 @@ defmodule FantastodoWeb.ListLive do
        search_query: "",
        agenda: nil,
        sections: [],
-       items: %{}
+       items: %{},
+       ai_enabled: Ai.enabled?(scope)
      )
      |> assign_today()
      |> load_tree()}
@@ -545,8 +546,25 @@ defmodule FantastodoWeb.ListLive do
 
   def handle_event("quick_add", %{"title" => title} = params, socket) do
     case String.trim(title) do
-      "" -> {:noreply, socket}
-      text -> quick_add(socket, text, blank_to_nil(params["section_id"]))
+      "" ->
+        {:noreply, socket}
+
+      text ->
+        if params["sort"] == "true",
+          do: ai_capture(socket, text, blank_to_nil(params["section_id"])),
+          else: quick_add(socket, text, blank_to_nil(params["section_id"]))
+    end
+  end
+
+  def handle_event("ai_sort_item", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+
+    case Ai.request_sort(scope, Todos.get_item!(scope, id)) do
+      {:ok, _item} ->
+        {:noreply, socket |> reload() |> put_flash(:info, "Sorting with AI…")}
+
+      {:error, :not_configured} ->
+        {:noreply, put_flash(socket, :error, "Set up AI sorting in Settings first.")}
     end
   end
 
@@ -734,6 +752,34 @@ defmodule FantastodoWeb.ListLive do
 
   ## Quick add
 
+  # The wand button: the text goes in as said and an AI sort is queued. It
+  # starts in the current list (the Inbox in agenda views), where items
+  # stay if the model names no list.
+  defp ai_capture(socket, text, section_id) do
+    scope = socket.assigns.current_scope
+
+    list =
+      case socket.assigns.view do
+        :list -> socket.assigns.list
+        _ -> Todos.get_or_create_inbox(scope)
+      end
+
+    case Ai.capture(scope, text, list: list, section_id: section_id) do
+      {:ok, _item, true} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> push_event("quick-add:clear", %{})
+         |> put_flash(:info, "Sorting with AI…")}
+
+      {:ok, _item, false} ->
+        {:noreply, socket |> reload() |> push_event("quick-add:clear", %{})}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Couldn't add that item.")}
+    end
+  end
+
   # Adds an item from the quick-add line. "#list" and "/section" pick where
   # it goes; otherwise it lands in the current list, or the Inbox in the
   # Today/Upcoming views (due today in Today, unless a date was typed).
@@ -907,6 +953,7 @@ defmodule FantastodoWeb.ListLive do
           repeat_error={@repeat_error}
           can_edit={@drawer_can_edit}
           member_options={@member_options}
+          ai_enabled={@ai_enabled}
         />
       </div>
     </Layouts.app>
@@ -939,7 +986,11 @@ defmodule FantastodoWeb.ListLive do
 
     <.sharing_panel :if={@sharing} sharing={@sharing} list={@list} />
 
-    <.quick_add_form :if={@can_edit} placeholder={quick_add_placeholder(@list)} />
+    <.quick_add_form
+      :if={@can_edit}
+      placeholder={quick_add_placeholder(@list)}
+      ai_enabled={@ai_enabled}
+    />
     <p :if={!@can_edit} class="mt-4 text-sm opacity-60">
       <.icon name="hero-eye-micro" class="size-4" /> Shared with you to view only.
     </p>
@@ -1092,6 +1143,7 @@ defmodule FantastodoWeb.ListLive do
 
     <.quick_add_form
       :if={@view in [:today, :upcoming]}
+      ai_enabled={@ai_enabled}
       placeholder={
         if @view == :today,
           do: "Add a task for today… (q)  e.g. \"Call the vet 3pm #home\"",
@@ -1189,6 +1241,7 @@ defmodule FantastodoWeb.ListLive do
   end
 
   attr :placeholder, :string, required: true
+  attr :ai_enabled, :boolean, default: false
 
   defp quick_add_form(assigns) do
     ~H"""
@@ -1207,10 +1260,39 @@ defmodule FantastodoWeb.ListLive do
         placeholder={@placeholder}
         class="flex-1 bg-transparent outline-none text-sm py-1"
       />
+      <input :if={@ai_enabled} type="hidden" name="sort" value="" data-sort-flag />
+      <button
+        :if={@ai_enabled}
+        id="quick-add-ai"
+        type="button"
+        data-ai-sort
+        class="rounded p-1 text-primary opacity-60 transition hover:bg-base-200 hover:opacity-100"
+        title="Add and sort with AI (Ctrl+Enter): splits it into items and files them"
+      >
+        <.icon name="hero-sparkles" class="size-5" />
+      </button>
     </form>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".QuickAdd">
       export default {
         mounted() {
+          const flag = () => this.el.querySelector("[data-sort-flag]")
+          // The wand (or Ctrl/Cmd+Enter) submits with sort=true; a plain
+          // Enter never does.
+          const submitSorted = () => {
+            if (!flag()) return
+            flag().value = "true"
+            this.el.requestSubmit()
+            flag().value = ""
+          }
+          this.el.addEventListener("click", e => {
+            if (e.target.closest("[data-ai-sort]")) submitSorted()
+          })
+          this.el.addEventListener("keydown", e => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault()
+              submitSorted()
+            }
+          })
           this.handleEvent("quick-add:clear", () => {
             this.el.querySelectorAll("input[name=title]").forEach(i => i.value = "")
           })

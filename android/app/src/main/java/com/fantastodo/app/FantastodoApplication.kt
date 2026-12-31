@@ -72,6 +72,7 @@ class AppContainer(val app: Application) {
                     push.start()
                     quickAddQueue.schedule()
                     syncTimezone()
+                    refreshMe()
                 }
                 refreshWidgets()
             }
@@ -90,7 +91,10 @@ class AppContainer(val app: Application) {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 appVisible = true
-                if (store.session.value != null) socket.connect()
+                if (store.session.value != null) {
+                    socket.connect()
+                    scope.launch { refreshMe() }
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -114,6 +118,13 @@ class AppContainer(val app: Application) {
         push.unregisterFromServer()
         runCatching { api.logout() }
         store.clear()
+    }
+
+    // Settings made on the website (like AI sorting) show up here on the
+    // next start or return to the app.
+    private suspend fun refreshMe() {
+        runCatching { store.updateMe(api.me()) }
+        refreshWidgets()
     }
 
     // Accounts made on the web or by SSO may still be on UTC; use the

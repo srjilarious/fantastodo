@@ -43,6 +43,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +129,8 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
     val list = current?.list
     val shopping = list?.isShopping == true
     val canEdit = list?.canEdit == true
+    val session by container.store.session.collectAsState()
+    val aiSort = session?.me?.aiSort == true
 
     val visible = current?.items.orEmpty().filter { item ->
         when {
@@ -310,6 +313,16 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
                 }
             },
             onDismiss = { adding = false },
+            onSort = if (aiSort) {
+                { text ->
+                    scope.launch {
+                        container.quickAdd(text, listId, sort = true).message?.let { snackbar.showSnackbar(it) }
+                        reloads++
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -325,6 +338,11 @@ fun ListScreen(listId: String, openDrawer: () -> Unit, openItem: (String) -> Uni
             onOpen = { actionsFor = null; openItem(item.id) },
             onDismiss = { actionsFor = null },
             onDelete = { actionsFor = null; deleting = item },
+            onAiSort = if (aiSort) {
+                { actionsFor = null; mutate { container.api.sortItem(item.id) } }
+            } else {
+                null
+            },
         )
     }
 

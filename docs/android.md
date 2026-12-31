@@ -86,6 +86,11 @@ service account, so FCM suits a single instance; UnifiedPush works with any.
 - In a list, drag an item by the grip at its left to reorder it or move it
   into another section; delete it from the long-press sheet. A section's
   ⋮ menu deletes the section (its items stay, with no section).
+- AI sorting, once an API key is saved on the website: the wand in quick
+  add (and on the widget, which starts voice input into the Inbox) sends
+  the capture to be split and filed in the background; long press any item
+  and choose AI sort to do the same later. Waiting items show a pulsing
+  wand, failed ones a red wand.
 - Shopping lists show past items ranked by how often they're bought; tap one
   to add it back, long press to pick a quantity.
 - Quick add understands the same syntax as the website ("Milk x3",

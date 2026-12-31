@@ -135,13 +135,28 @@ class ApiClient(private val store: SessionStore, private val json: Json) {
 
     // ---- Items --------------------------------------------------------------
 
-    suspend fun quickAdd(text: String, listId: String?, sectionId: String? = null, defaultDueDate: String? = null): Item =
+    /**
+     * Quick add. With `sort`, the text goes in as said and the server queues
+     * an AI sort (or does a plain quick add if AI sorting isn't set up).
+     */
+    suspend fun quickAdd(
+        text: String,
+        listId: String?,
+        sectionId: String? = null,
+        defaultDueDate: String? = null,
+        sort: Boolean = false,
+    ): Item =
         field("POST", "/api/quick_add", buildJsonObject {
             put("text", text)
             listId?.let { put("list_id", it) }
             sectionId?.let { put("section_id", it) }
             defaultDueDate?.let { put("default_due_date", it) }
+            if (sort) put("sort", true)
         }, "item", Item.serializer())
+
+    /** Queues an AI sort: the item gets split and filed in the background. */
+    suspend fun sortItem(id: String): Item =
+        field("POST", "/api/items/$id/sort", null, "item", Item.serializer())
 
     suspend fun item(id: String): ItemDetail = decode(execute("GET", "/api/items/$id", null), ItemDetail.serializer())
 

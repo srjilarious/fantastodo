@@ -13,6 +13,10 @@ defmodule Fantastodo.Accounts.User do
     field :timezone, :string
     field :status_cycle, Ecto.Enum, values: [:todo_done, :todo_progress_done], default: :todo_done
     field :auto_reminder_minutes, :integer, default: 0
+    field :ai_provider, Ecto.Enum, values: [:anthropic, :openai]
+    field :ai_model, :string
+    field :ai_api_key_encrypted, :binary, redact: true
+    field :ai_api_key, :string, virtual: true, redact: true
     field :authenticated_at, :utc_datetime, virtual: true
 
     timestamps(type: :utc_datetime)
@@ -128,6 +132,45 @@ defmodule Fantastodo.Accounts.User do
       if Tzdata.zone_exists?(tz), do: [], else: [timezone: "is not a known timezone"]
     end)
   end
+
+  @doc """
+  A changeset for AI sorting: the provider, an optional model name (blank
+  uses the provider's default) and the API key. A blank `ai_api_key` keeps
+  the saved key; a new one is stored encrypted (`Fantastodo.Ai.Vault`).
+  """
+  def ai_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:ai_provider, :ai_model, :ai_api_key])
+    |> update_change(:ai_model, &String.trim/1)
+    |> update_change(:ai_api_key, &String.trim/1)
+    |> validate_length(:ai_model, max: 100)
+    |> validate_length(:ai_api_key, max: 500)
+    |> validate_required([:ai_provider])
+    |> validate_openai_model()
+    |> encrypt_ai_key()
+    |> validate_required([:ai_api_key_encrypted], message: "enter an API key")
+  end
+
+  # OpenAI has no default model here; Claude falls back to one.
+  defp validate_openai_model(changeset) do
+    if get_field(changeset, :ai_provider) == :openai,
+      do: validate_required(changeset, [:ai_model], message: "name an OpenAI model"),
+      else: changeset
+  end
+
+  defp encrypt_ai_key(changeset) do
+    case get_change(changeset, :ai_api_key) do
+      key when is_binary(key) and key != "" ->
+        put_change(changeset, :ai_api_key_encrypted, Fantastodo.Ai.Vault.encrypt(key))
+
+      _ ->
+        changeset
+    end
+  end
+
+  @doc "Whether the user has saved an API key for AI sorting."
+  def ai_configured?(%__MODULE__{ai_provider: provider, ai_api_key_encrypted: key}),
+    do: provider != nil and is_binary(key)
 
   @doc """
   The timezone to read due dates in. Falls back to UTC until one is set.

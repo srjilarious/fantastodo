@@ -105,6 +105,16 @@ have an account yet. Reminders never use email.
 
 Set `MAIL_FROM_ADDRESS` to an address your server may send from.
 
+## AI sorting
+
+Each user can save their own Claude or OpenAI API key under Settings to turn
+on AI sorting (the wand buttons). Nothing needs setting up on the server, but
+it must be able to reach `api.anthropic.com` or `api.openai.com` over HTTPS.
+Keys are stored encrypted with a key derived from `SECRET_KEY_BASE`: if you
+change `SECRET_KEY_BASE`, saved API keys can't be read any more and users
+have to enter them again. Only the text of the item being sorted and the
+names of the user's lists and sections are sent.
+
 ## Android app
 
 See [android.md](android.md). The app asks for the server URL at sign-in,
@@ -126,7 +136,7 @@ docker compose -f docker-compose.prod.yml exec -T db \
 | Variable | Needed | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Postgres URL (the compose file sets it) |
-| `SECRET_KEY_BASE` | yes | Signs sessions and tokens |
+| `SECRET_KEY_BASE` | yes | Signs sessions and tokens, and encrypts users' AI API keys |
 | `PHX_HOST` | yes | Public hostname, used in links and origin checks |
 | `PORT` | no | HTTP port, default 4000 |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | no | OpenID Connect sign-in |

@@ -101,6 +101,17 @@ fun SettingsScreen(openDrawer: () -> Unit) {
             }
 
             HorizontalDivider()
+            Text("AI sorting", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (me.aiSort) {
+                    "On. Use the wand when adding (or on the widget), or long press an item and choose AI sort."
+                } else {
+                    "Off. Add a Claude or OpenAI API key under Settings on the website to turn it on."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            HorizontalDivider()
             Text("Notifications", style = MaterialTheme.typography.titleMedium)
             Text(
                 when {

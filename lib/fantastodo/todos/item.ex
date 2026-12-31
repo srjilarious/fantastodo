@@ -5,7 +5,9 @@ defmodule Fantastodo.Todos.Item do
   `due_date` and `due_time` are local to the owner's timezone. `priority`
   runs from 1 (highest) to 4 (none), shown as P1-P4. `recurrence` is a
   `Fantastodo.Recurrence` rule; finishing a repeating item moves its due
-  date forward instead of marking it done.
+  date forward instead of marking it done. `ai_sort` is `:pending` while
+  an AI sort is queued and `:failed` if the last one failed (see
+  `Fantastodo.Ai`); it isn't user-editable.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -29,6 +31,7 @@ defmodule Fantastodo.Todos.Item do
     field :recurrence, :map
     field :todoist_recurrence, :string
     field :todoist_id, :string
+    field :ai_sort, Ecto.Enum, values: [:pending, :failed]
 
     belongs_to :list, Fantastodo.Todos.List
     belongs_to :section, Fantastodo.Todos.Section

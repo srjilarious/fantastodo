@@ -313,6 +313,27 @@ defmodule Fantastodo.Accounts do
     |> Repo.update()
   end
 
+  ## AI sorting
+
+  @doc "Returns a changeset for the AI sorting form."
+  def change_user_ai(%User{} = user, attrs \\ %{}), do: User.ai_changeset(user, attrs)
+
+  @doc """
+  Saves the AI provider, model and (when given) a new API key, encrypted.
+  """
+  def update_user_ai(%User{} = user, attrs) do
+    user
+    |> User.ai_changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc "Forgets the AI provider, model and API key."
+  def clear_user_ai(%User{} = user) do
+    user
+    |> Ecto.Changeset.change(ai_provider: nil, ai_model: nil, ai_api_key_encrypted: nil)
+    |> Repo.update()
+  end
+
   @doc """
   Whether new accounts can sign up (password, magic link or Google). Set by
   `ALLOW_REGISTRATION`; OIDC sign-in ignores it.

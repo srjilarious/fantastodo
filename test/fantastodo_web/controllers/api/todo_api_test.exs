@@ -174,4 +174,49 @@ defmodule FantastodoWeb.Api.TodoApiTest do
     conn |> delete(~p"/api/devices", %{token: "https://ntfy.example.com/up123"}) |> response(204)
     assert Fantastodo.Push.list_devices(scope) == []
   end
+
+  describe "AI sorting" do
+    test "quick add with sort queues the capture when a key is saved", %{conn: conn, scope: scope} do
+      {:ok, _} =
+        Fantastodo.Accounts.update_user_ai(scope.user, %{
+          ai_provider: "anthropic",
+          ai_api_key: "k"
+        })
+
+      body =
+        conn
+        |> post(~p"/api/quick_add", %{text: "milk and eggs tomorrow", sort: true})
+        |> json_response(201)
+
+      assert body["sorting"] == true
+      assert body["item"]["title"] == "milk and eggs tomorrow"
+      assert body["item"]["ai_sort"] == "pending"
+      assert %{"user" => %{"ai_sort" => true}} = conn |> get(~p"/api/me") |> json_response(200)
+    end
+
+    test "without a key, sort falls back to quick add and /sort is refused", %{conn: conn} do
+      body =
+        conn
+        |> post(~p"/api/quick_add", %{text: "Call mom p1", sort: true})
+        |> json_response(201)
+
+      assert %{"sorting" => false, "item" => %{"title" => "Call mom", "priority" => 1}} = body
+
+      assert %{"error" => %{"code" => "ai_not_configured"}} =
+               conn |> post(~p"/api/items/#{body["item"]["id"]}/sort") |> json_response(422)
+    end
+
+    test "/sort marks an item pending", %{conn: conn, scope: scope} do
+      {:ok, _} =
+        Fantastodo.Accounts.update_user_ai(scope.user, %{
+          ai_provider: "anthropic",
+          ai_api_key: "k"
+        })
+
+      {:ok, item} = Todos.create_item(scope, Todos.get_or_create_inbox(scope), %{"title" => "x"})
+
+      assert %{"item" => %{"ai_sort" => "pending"}} =
+               conn |> post(~p"/api/items/#{item.id}/sort") |> json_response(202)
+    end
+  end
 end

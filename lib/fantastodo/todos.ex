@@ -834,6 +834,60 @@ defmodule Fantastodo.Todos do
     {:ok, get_item!(scope, item.id)}
   end
 
+  ## AI sorting
+
+  @doc """
+  The lists the scope can add items to (its own and those shared with edit
+  rights, not archived), each with its sections in order:
+  `[%{list: %List{}, sections: [%Section{}]}]`. The Inbox comes first.
+  """
+  def editable_places(%Scope{user: user} = scope) do
+    access = shared_access(scope)
+
+    lists =
+      Repo.all(
+        from l in lists_query(scope),
+          order_by: [desc: l.inbox, asc: l.position, asc: l.name]
+      )
+      |> Enum.filter(&(&1.user_id == user.id or access[&1.id] == :edit))
+
+    sections =
+      Repo.all(
+        from s in Section,
+          where: s.list_id in ^Enum.map(lists, & &1.id),
+          order_by: [asc: s.position, asc: s.inserted_at]
+      )
+      |> Enum.group_by(& &1.list_id)
+
+    Enum.map(lists, &%{list: &1, sections: Map.get(sections, &1.id, [])})
+  end
+
+  @doc """
+  Marks an item `:pending` (an AI sort was asked for), `:failed` (with a
+  reason for the history) or nil. Writes an `:ai_sort` event for the first
+  two.
+  """
+  def set_ai_sort(%Scope{user: user} = scope, %Item{} = item, state, reason \\ nil)
+      when state in [:pending, :failed, nil] do
+    item = get_item!(scope, item.id)
+    authorize_edit!(scope, item.list)
+
+    data =
+      case state do
+        :failed -> %{"state" => "failed", "reason" => reason}
+        :pending -> %{"state" => "pending"}
+        nil -> nil
+      end
+
+    Repo.transaction(fn ->
+      Repo.update_all(from(i in Item, where: i.id == ^item.id), set: [ai_sort: state])
+      if data, do: Repo.insert!(event(item, user, :ai_sort, data))
+    end)
+
+    broadcast_list(item.list)
+    {:ok, %{item | ai_sort: state}}
+  end
+
   def delete_item(%Scope{} = scope, %Item{} = item) do
     item = get_item!(scope, item.id)
     authorize_edit!(scope, item.list)
