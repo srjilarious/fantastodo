@@ -96,5 +96,9 @@ service account, so FCM suits a single instance; UnifiedPush works with any.
 - Quick add understands the same syntax as the website ("Milk x3",
   "dentist fri at 10am p1 #home"), and has voice input. Without a
   connection, quick adds are queued and sent when the server is reachable.
+- Themes: the same light and dark themes as the website, picked in Settings
+  and shared with the account. System/Light/Dark and "Match wallpaper"
+  (Material You colors, Android 12+) are set per phone. The widget keeps
+  Android's own colors.
 - A home screen widget shows open items from the lists you pick, with quick
   add and voice buttons.

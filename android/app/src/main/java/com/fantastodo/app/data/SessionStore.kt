@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,6 +26,20 @@ private val Context.dataStore by preferencesDataStore(name = "session")
 data class Session(val accessToken: String, val refreshToken: String, val me: Me)
 
 /**
+ * How the app looks on this phone. [mode] (system, light or dark) and
+ * [wallpaper] (Material You colors instead of a named theme) belong to the
+ * phone, like the website's toggle belongs to the browser. [light] and
+ * [dark] are the account's theme picks, kept here too so the sign-in screen
+ * still looks the same after signing out.
+ */
+data class Appearance(
+    val mode: String = "system",
+    val wallpaper: Boolean = false,
+    val light: String = "light",
+    val dark: String = "dark",
+)
+
+/**
  * The server address and the signed-in session. Anyone can host
  * Fantastodo, so the server is chosen on the sign-in screen; the build's
  * default only fills the field.
@@ -39,6 +54,10 @@ class SessionStore(private val context: Context, private val json: Json) {
     private val refreshKey = stringPreferencesKey("refresh_token")
     private val meKey = stringPreferencesKey("me")
     private val pkceKey = stringPreferencesKey("pkce_verifier")
+    private val modeKey = stringPreferencesKey("theme_mode")
+    private val wallpaperKey = booleanPreferencesKey("theme_wallpaper")
+    private val lightKey = stringPreferencesKey("theme_light")
+    private val darkKey = stringPreferencesKey("theme_dark")
 
     private val _session = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = _session
@@ -46,9 +65,18 @@ class SessionStore(private val context: Context, private val json: Json) {
     private val _serverUrl = MutableStateFlow(BuildConfig.DEFAULT_SERVER)
     val serverUrl: StateFlow<String> = _serverUrl
 
+    private val _appearance = MutableStateFlow(Appearance())
+    val appearance: StateFlow<Appearance> = _appearance
+
     suspend fun load() {
         val prefs = context.dataStore.data.first()
         prefs[serverKey]?.let { _serverUrl.value = it }
+        _appearance.value = Appearance(
+            mode = prefs[modeKey] ?: "system",
+            wallpaper = prefs[wallpaperKey] ?: false,
+            light = prefs[lightKey] ?: "light",
+            dark = prefs[darkKey] ?: "dark",
+        )
 
         val access = prefs[accessKey]?.let(::decrypt)
         val refresh = prefs[refreshKey]?.let(::decrypt)
@@ -62,6 +90,16 @@ class SessionStore(private val context: Context, private val json: Json) {
         val trimmed = normalizeServer(url)
         _serverUrl.value = trimmed
         context.dataStore.edit { it[serverKey] = trimmed }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        _appearance.value = _appearance.value.copy(mode = mode)
+        context.dataStore.edit { it[modeKey] = mode }
+    }
+
+    suspend fun setWallpaperColors(on: Boolean) {
+        _appearance.value = _appearance.value.copy(wallpaper = on)
+        context.dataStore.edit { it[wallpaperKey] = on }
     }
 
     suspend fun signIn(tokens: Tokens, me: Me) = save(Session(tokens.accessToken, tokens.refreshToken, me))
@@ -105,8 +143,11 @@ class SessionStore(private val context: Context, private val json: Json) {
                 it[accessKey] = encrypt(session.accessToken)
                 it[refreshKey] = encrypt(session.refreshToken)
                 it[meKey] = json.encodeToString(Me.serializer(), session.me)
+                it[lightKey] = session.me.lightTheme
+                it[darkKey] = session.me.darkTheme
             }
         }
+        _appearance.value = _appearance.value.copy(light = session.me.lightTheme, dark = session.me.darkTheme)
         _session.value = session
     }
 

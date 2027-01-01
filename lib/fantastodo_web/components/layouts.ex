@@ -155,6 +155,59 @@ defmodule FantastodoWeb.Layouts do
   end
 
   @doc """
+  The signed-in user's theme for a mode (`:light_theme` or `:dark_theme`),
+  for the root layout's `<html>`; nil when signed out, so the browser's
+  cached pair applies.
+  """
+  def theme_pick(assigns, field) do
+    case assigns[:current_scope] do
+      %{user: %{} = user} -> Map.get(user, field)
+      _ -> nil
+    end
+  end
+
+  attr :field, Phoenix.HTML.FormField, required: true
+  attr :label, :string, required: true
+  attr :themes, :list, required: true
+
+  @doc """
+  Radio cards with a tiny live preview of each theme: daisyUI themes apply
+  to any element with data-theme.
+  """
+  def theme_picker(assigns) do
+    ~H"""
+    <fieldset>
+      <legend class="mb-2 text-sm font-medium">{@label}</legend>
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <label :for={theme <- @themes} id={"#{@field.id}-#{theme.id}"} class="group cursor-pointer">
+          <input
+            type="radio"
+            name={@field.name}
+            value={theme.id}
+            checked={to_string(@field.value) == theme.id}
+            class="peer sr-only"
+          />
+          <div
+            data-theme={theme.id}
+            class="rounded-lg border-2 border-transparent bg-base-100 p-2 text-base-content ring-1 ring-base-300 transition peer-checked:border-primary peer-focus-visible:ring-2 group-hover:-translate-y-px"
+          >
+            <div class="flex items-center gap-1.5">
+              <span class="size-3 rounded-full bg-primary"></span>
+              <span class="size-3 rounded-full bg-secondary"></span>
+              <span class="size-3 rounded-full bg-accent"></span>
+              <span class="ml-auto h-2 w-6 rounded bg-base-300"></span>
+            </div>
+            <div class="mt-2 rounded bg-base-200 px-1.5 py-1 text-[11px] font-medium">
+              {theme.name}
+            </div>
+          </div>
+        </label>
+      </div>
+    </fieldset>
+    """
+  end
+
+  @doc """
   Provides dark vs light theme toggle based on themes defined in app.css.
 
   See <head> in root.html.heex which applies the theme before page load.
@@ -162,7 +215,7 @@ defmodule FantastodoWeb.Layouts do
   def theme_toggle(assigns) do
     ~H"""
     <div class="card relative flex flex-row items-center border-2 border-base-300 bg-base-300 rounded-full">
-      <div class="absolute w-1/3 h-full rounded-full border-1 border-base-200 bg-base-100 brightness-200 left-0 [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0 transition-[left]" />
+      <div class="absolute w-1/3 h-full rounded-full border-1 border-base-200 bg-base-100 brightness-200 left-0 [[data-theme-mode=light]_&]:left-1/3 [[data-theme-mode=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0 transition-[left]" />
 
       <button
         class="flex p-2 cursor-pointer w-1/3"

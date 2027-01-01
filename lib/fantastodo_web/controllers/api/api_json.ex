@@ -12,6 +12,8 @@ defmodule FantastodoWeb.Api.ApiJSON do
       timezone: User.timezone(user),
       status_cycle: user.status_cycle,
       auto_reminder_minutes: user.auto_reminder_minutes,
+      light_theme: user.light_theme,
+      dark_theme: user.dark_theme,
       ai_sort: User.ai_configured?(user),
       today: User.today(user)
     }

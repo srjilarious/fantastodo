@@ -59,15 +59,22 @@ PKCE (RFC 7636, S256):
 | Method | Path | Body |
 | --- | --- | --- |
 | GET | `/me` | |
-| PATCH | `/me` | any of `display_name, timezone, status_cycle (todo_done \| todo_progress_done), auto_reminder_minutes (null = off)` |
+| PATCH | `/me` | any of `display_name, timezone, status_cycle (todo_done \| todo_progress_done), auto_reminder_minutes (null = off), light_theme, dark_theme` |
 
 A user looks like this:
 
 ```json
 {"id": "...", "email": "a@b.co", "display_name": "Alice", "timezone": "America/Chicago",
- "status_cycle": "todo_done", "auto_reminder_minutes": 0, "ai_sort": false,
+ "status_cycle": "todo_done", "auto_reminder_minutes": 0,
+ "light_theme": "light", "dark_theme": "dark", "ai_sort": false,
  "today": "2026-12-12"}
 ```
+
+`light_theme` and `dark_theme` are the account's theme picks (ids from
+`Fantastodo.Themes`: light ones are `light, solarized-light,
+catppuccin-latte, vscode-light`; dark ones are `dark, solarized-dark,
+tokyo-night, cobalt, vscode-dark, github-dark, gruvbox-dark`). Whether a
+device shows the light or dark one is the device's own setting.
 
 `ai_sort` is true when the user has saved a Claude or OpenAI API key for AI
 sorting (on the website's Settings page; the API doesn't take keys). Show the

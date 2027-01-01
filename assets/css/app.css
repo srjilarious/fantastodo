@@ -18,17 +18,16 @@
   themes: false;
 }
 
-/* daisyUI theme plugin.
-  We ship with two themes, a light one inspired on Phoenix colors and a dark one inspired
-  on Elixir colors. Build your own at: https://daisyui.com/theme-generator/ */
+/* daisyUI themes. "light" and "dark" are Fantastodo's own (Phoenix's colors,
+  with the dark backgrounds darkened for contrast). */
 @plugin "daisyui/packages/bundle/daisyui-theme" {
   name: "dark";
   default: false;
   prefersdark: true;
   color-scheme: "dark";
-  --color-base-100: oklch(30.33% 0.016 252.42);
-  --color-base-200: oklch(25.26% 0.014 253.1);
-  --color-base-300: oklch(20.15% 0.012 254.09);
+  --color-base-100: oklch(23.12% 0.0122 252.42);
+  --color-base-200: oklch(19.25% 0.0107 253.1);
+  --color-base-300: oklch(15.36% 0.0091 254.09);
   --color-base-content: oklch(97.807% 0.029 256.847);
   --color-primary: oklch(58% 0.233 277.117);
   --color-primary-content: oklch(96% 0.018 272.314);
@@ -91,13 +90,328 @@
   --noise: 0;
 }
 
+/* Selectable themes (Fantastodo.Themes), the same set as Squeekwheel's. Each
+   person picks one light and one dark theme; colors follow each palette's
+   published values, except that dark theme backgrounds are darkened (and a
+   few text colors brightened) for about 25% more text contrast than the
+   originals. The Android app mirrors these in ui/theme/Palettes.kt. */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "solarized-light";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: #fdf6e3;
+  --color-base-200: #eee8d5;
+  --color-base-300: #e2dbc5;
+  --color-base-content: #586e75;
+  --color-primary: #268bd2;
+  --color-primary-content: #fdf6e3;
+  --color-secondary: #6c71c4;
+  --color-secondary-content: #fdf6e3;
+  --color-accent: #2aa198;
+  --color-accent-content: #fdf6e3;
+  --color-neutral: #657b83;
+  --color-neutral-content: #fdf6e3;
+  --color-info: #268bd2;
+  --color-info-content: #fdf6e3;
+  --color-success: #859900;
+  --color-success-content: #fdf6e3;
+  --color-warning: #b58900;
+  --color-warning-content: #fdf6e3;
+  --color-error: #dc322f;
+  --color-error-content: #fdf6e3;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "solarized-dark";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #00141b;
+  --color-base-200: #001015;
+  --color-base-300: #021b22;
+  --color-base-content: #93a1a1;
+  --color-primary: #268bd2;
+  --color-primary-content: #fdf6e3;
+  --color-secondary: #6c71c4;
+  --color-secondary-content: #fdf6e3;
+  --color-accent: #2aa198;
+  --color-accent-content: #002b36;
+  --color-neutral: #073642;
+  --color-neutral-content: #93a1a1;
+  --color-info: #268bd2;
+  --color-info-content: #002b36;
+  --color-success: #859900;
+  --color-success-content: #002b36;
+  --color-warning: #b58900;
+  --color-warning-content: #002b36;
+  --color-error: #dc322f;
+  --color-error-content: #002b36;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "catppuccin-latte";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: #eff1f5;
+  --color-base-200: #e6e9ef;
+  --color-base-300: #dce0e8;
+  --color-base-content: #4c4f69;
+  --color-primary: #8839ef;
+  --color-primary-content: #eff1f5;
+  --color-secondary: #1e66f5;
+  --color-secondary-content: #eff1f5;
+  --color-accent: #179299;
+  --color-accent-content: #eff1f5;
+  --color-neutral: #5c5f77;
+  --color-neutral-content: #eff1f5;
+  --color-info: #209fb5;
+  --color-info-content: #eff1f5;
+  --color-success: #40a02b;
+  --color-success-content: #eff1f5;
+  --color-warning: #df8e1d;
+  --color-warning-content: #eff1f5;
+  --color-error: #d20f39;
+  --color-error-content: #eff1f5;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "tokyo-night";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #101119;
+  --color-base-200: #0d0d13;
+  --color-base-300: #1b1f2e;
+  --color-base-content: #ccd7ff;
+  --color-primary: #7aa2f7;
+  --color-primary-content: #1a1b26;
+  --color-secondary: #bb9af7;
+  --color-secondary-content: #1a1b26;
+  --color-accent: #7dcfff;
+  --color-accent-content: #1a1b26;
+  --color-neutral: #24283b;
+  --color-neutral-content: #c0caf5;
+  --color-info: #7dcfff;
+  --color-info-content: #1a1b26;
+  --color-success: #9ece6a;
+  --color-success-content: #1a1b26;
+  --color-warning: #e0af68;
+  --color-warning-content: #1a1b26;
+  --color-error: #f7768e;
+  --color-error-content: #1a1b26;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "cobalt";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #0f2433;
+  --color-base-200: #0c161e;
+  --color-base-300: #133045;
+  --color-base-content: #ffffff;
+  --color-primary: #ffc600;
+  --color-primary-content: #193549;
+  --color-secondary: #0088ff;
+  --color-secondary-content: #ffffff;
+  --color-accent: #ff9d00;
+  --color-accent-content: #193549;
+  --color-neutral: #122738;
+  --color-neutral-content: #ffffff;
+  --color-info: #0088ff;
+  --color-info-content: #193549;
+  --color-success: #3ad900;
+  --color-success-content: #193549;
+  --color-warning: #ffc600;
+  --color-warning-content: #193549;
+  --color-error: #ff628c;
+  --color-error-content: #193549;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "vscode-light";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: #ffffff;
+  --color-base-200: #f3f3f3;
+  --color-base-300: #e5e5e5;
+  --color-base-content: #1f1f1f;
+  --color-primary: #005fb8;
+  --color-primary-content: #ffffff;
+  --color-secondary: #0078d4;
+  --color-secondary-content: #ffffff;
+  --color-accent: #af00db;
+  --color-accent-content: #ffffff;
+  --color-neutral: #616161;
+  --color-neutral-content: #ffffff;
+  --color-info: #1a85ff;
+  --color-info-content: #ffffff;
+  --color-success: #388a34;
+  --color-success-content: #ffffff;
+  --color-warning: #bf8803;
+  --color-warning-content: #ffffff;
+  --color-error: #e51400;
+  --color-error-content: #ffffff;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "vscode-dark";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #131313;
+  --color-base-200: #181819;
+  --color-base-300: #292929;
+  --color-base-content: #e0e0e0;
+  --color-primary: #0078d4;
+  --color-primary-content: #ffffff;
+  --color-secondary: #3794ff;
+  --color-secondary-content: #ffffff;
+  --color-accent: #c586c0;
+  --color-accent-content: #1e1e1e;
+  --color-neutral: #333333;
+  --color-neutral-content: #cccccc;
+  --color-info: #3794ff;
+  --color-info-content: #1e1e1e;
+  --color-success: #89d185;
+  --color-success-content: #1e1e1e;
+  --color-warning: #cca700;
+  --color-warning-content: #1e1e1e;
+  --color-error: #f14c4c;
+  --color-error-content: #1e1e1e;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Two from glyphwire, with the near-black backgrounds tuned there. */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "github-dark";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #060606;
+  --color-base-200: #020305;
+  --color-base-300: #1a1f26;
+  --color-base-content: #e6edf3;
+  --color-primary: #58a6ff;
+  --color-primary-content: #060606;
+  --color-secondary: #bc8cff;
+  --color-secondary-content: #060606;
+  --color-accent: #39c5cf;
+  --color-accent-content: #060606;
+  --color-neutral: #21262d;
+  --color-neutral-content: #e6edf3;
+  --color-info: #58a6ff;
+  --color-info-content: #060606;
+  --color-success: #3fb950;
+  --color-success-content: #060606;
+  --color-warning: #d29922;
+  --color-warning-content: #060606;
+  --color-error: #f85149;
+  --color-error-content: #060606;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "gruvbox-dark";
+  default: false;
+  prefersdark: false;
+  color-scheme: "dark";
+  --color-base-100: #121212;
+  --color-base-200: #0d0d0d;
+  --color-base-300: #262626;
+  --color-base-content: #ebdbb2;
+  --color-primary: #fe8019;
+  --color-primary-content: #121212;
+  --color-secondary: #83a598;
+  --color-secondary-content: #121212;
+  --color-accent: #8ec07c;
+  --color-accent-content: #121212;
+  --color-neutral: #3c3836;
+  --color-neutral-content: #ebdbb2;
+  --color-info: #83a598;
+  --color-info-content: #121212;
+  --color-success: #b8bb26;
+  --color-success-content: #121212;
+  --color-warning: #fabd2f;
+  --color-warning-content: #121212;
+  --color-error: #fb4934;
+  --color-error-content: #121212;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+
 /* Add variants based on LiveView classes */
 @custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
 @custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
 @custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
 
-/* Use the data attribute for dark mode  */
-@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+/* Dark mode follows the mode (data-theme-mode), not a theme name: every
+   dark theme counts. */
+@custom-variant dark (&:where([data-theme-mode=dark], [data-theme-mode=dark] *));
 
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }

@@ -1,5 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html
+  lang="en"
+  data-light-theme={theme_pick(assigns, :light_theme)}
+  data-dark-theme={theme_pick(assigns, :dark_theme)}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,35 +13,49 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href={~p"/images/icon.svg"} />
     <link rel="apple-touch-icon" href={~p"/images/icon-192.png"} />
-    <meta name="theme-color" content="#4f46e5" />
+
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
     <script>
+      // Themes: this browser's preference (system, light or dark) picks a
+      // mode, and the account's pair (Fantastodo.Themes, on <html> for
+      // signed-in pages) picks the theme for each mode. The pair is cached
+      // so signed-out pages like the login screen keep the same look. Saving
+      // new picks in Settings sends a phx:theme-pair event.
       (() => {
-        const systemTheme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        const html = document.documentElement;
+        const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+        const read = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+        const write = (key, value) => { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (_) {} };
 
-        const setTheme = (theme) => {
-          if (theme === "system") {
-            localStorage.removeItem("phx:theme");
-            document.documentElement.setAttribute("data-theme", systemTheme());
-            document.documentElement.setAttribute("data-theme-source", "system");
-          } else {
-            localStorage.setItem("phx:theme", theme);
-            document.documentElement.setAttribute("data-theme", theme);
-            document.documentElement.setAttribute("data-theme-source", "user");
-          }
-        };
-        if (!document.documentElement.hasAttribute("data-theme")) {
-          setTheme(localStorage.getItem("phx:theme") || "system");
+        let pair = { light: "light", dark: "dark" };
+        try { pair = { ...pair, ...JSON.parse(read("phx:theme-pair") || "{}") }; } catch (_) {}
+        if (html.dataset.lightTheme) {
+          pair = { light: html.dataset.lightTheme, dark: html.dataset.darkTheme };
+          write("phx:theme-pair", JSON.stringify(pair));
         }
-        window.addEventListener("storage", (e) => e.key === "phx:theme" && setTheme(e.newValue || "system"));
-        window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
 
-        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
-          if (document.documentElement.getAttribute("data-theme-source") === "system") {
-            document.documentElement.setAttribute("data-theme", systemTheme());
-          }
+        const apply = () => {
+          const preference = read("phx:theme") || "system";
+          const mode = preference === "system" ? (darkQuery.matches ? "dark" : "light") : preference;
+          html.setAttribute("data-theme", pair[mode]);
+          html.setAttribute("data-theme-mode", mode);
+          html.setAttribute("data-theme-source", preference === "system" ? "system" : "user");
+        };
+
+        apply();
+        window.addEventListener("storage", (e) => e.key === "phx:theme" && apply());
+        window.addEventListener("phx:set-theme", (e) => {
+          const theme = e.target.dataset.phxTheme;
+          write("phx:theme", theme === "system" ? null : theme);
+          apply();
         });
+        window.addEventListener("phx:theme-pair", (e) => {
+          pair = { light: e.detail.light, dark: e.detail.dark };
+          write("phx:theme-pair", JSON.stringify(pair));
+          apply();
+        });
+        darkQuery.addEventListener("change", apply);
       })();
     </script>
   </head>

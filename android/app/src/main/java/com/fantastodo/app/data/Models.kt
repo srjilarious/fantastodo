@@ -17,6 +17,9 @@ data class Me(
     val timezone: String = "Etc/UTC",
     val statusCycle: String = "todo_done",
     val autoReminderMinutes: Int? = null,
+    /** Theme ids (Fantastodo.Themes on the server, ui/theme/Palettes.kt here). */
+    val lightTheme: String = "light",
+    val darkTheme: String = "dark",
     /** AI sorting is set up (an API key is saved on the server). */
     val aiSort: Boolean = false,
     val today: String = "",

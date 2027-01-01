@@ -1,6 +1,25 @@
 package com.fantastodo.app.ui.settings
 
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import com.fantastodo.app.data.Appearance
+import com.fantastodo.app.data.Me
+import com.fantastodo.app.ui.theme.Palette
+import com.fantastodo.app.ui.theme.Palettes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,6 +67,7 @@ fun SettingsScreen(openDrawer: () -> Unit) {
     val session by container.store.session.collectAsState()
     val server by container.store.serverUrl.collectAsState()
     val push by container.push.status.collectAsState()
+    val appearance by container.store.appearance.collectAsState()
     val me = session?.me ?: return
     val pending = remember(session) { container.quickAddQueue.pending().size }
 
@@ -101,6 +121,15 @@ fun SettingsScreen(openDrawer: () -> Unit) {
             }
 
             HorizontalDivider()
+            AppearanceSettings(
+                appearance = appearance,
+                me = me,
+                onMode = { mode -> scope.launch { container.store.setThemeMode(mode) } },
+                onWallpaper = { on -> scope.launch { container.store.setWallpaperColors(on) } },
+                onTheme = { key, id -> updateMe(key, JsonPrimitive(id)) },
+            )
+
+            HorizontalDivider()
             Text("AI sorting", style = MaterialTheme.typography.titleMedium)
             Text(
                 if (me.aiSort) {
@@ -144,6 +173,99 @@ fun SettingsScreen(openDrawer: () -> Unit) {
 
             HorizontalDivider()
             Button(onClick = { scope.launch { container.signOut() } }) { Text("Sign out") }
+        }
+    }
+}
+
+/**
+ * Theme settings. System/Light/Dark and Match wallpaper belong to this
+ * phone; the light and dark theme picks are the account's, shared with the
+ * website.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceSettings(
+    appearance: Appearance,
+    me: Me,
+    onMode: (String) -> Unit,
+    onWallpaper: (Boolean) -> Unit,
+    onTheme: (key: String, id: String) -> Unit,
+) {
+    Text("Appearance", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (mode, label) ->
+            FilterChip(selected = appearance.mode == mode, onClick = { onMode(mode) }, label = { Text(label) })
+        }
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Match wallpaper")
+                Text(
+                    "Use Android's wallpaper colors instead of the themes below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = appearance.wallpaper, onCheckedChange = onWallpaper)
+        }
+    }
+
+    if (!appearance.wallpaper || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        Text("Light theme")
+        ThemeChoices(Palettes.light, selected = me.lightTheme) { onTheme("light_theme", it) }
+        Text("Dark theme")
+        ThemeChoices(Palettes.dark, selected = me.darkTheme) { onTheme("dark_theme", it) }
+        Text(
+            "Shared with the website.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A small preview card per theme, drawn in the theme's own colors. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeChoices(palettes: List<Palette>, selected: String, onPick: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        palettes.forEach { palette ->
+            val isSelected = palette.id == selected
+            Surface(
+                onClick = { onPick(palette.id) },
+                shape = RoundedCornerShape(10.dp),
+                color = palette.background,
+                contentColor = palette.content,
+                border = BorderStroke(
+                    if (isSelected) 2.dp else 1.dp,
+                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.width(132.dp),
+            ) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(palette.primary, palette.secondary, palette.accent).forEach { color ->
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (isSelected) Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(14.dp))
+                    }
+                    Text(
+                        palette.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.base200)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -13,6 +13,8 @@ defmodule Fantastodo.Accounts.User do
     field :timezone, :string
     field :status_cycle, Ecto.Enum, values: [:todo_done, :todo_progress_done], default: :todo_done
     field :auto_reminder_minutes, :integer, default: 0
+    field :light_theme, :string, default: "light"
+    field :dark_theme, :string, default: "dark"
     field :ai_provider, Ecto.Enum, values: [:anthropic, :openai]
     field :ai_model, :string
     field :ai_api_key_encrypted, :binary, redact: true
@@ -117,12 +119,22 @@ defmodule Fantastodo.Accounts.User do
   end
 
   @doc """
-  A changeset for the user's own preferences: display name, timezone and
-  status bubble behavior.
+  A changeset for the user's own preferences: display name, timezone,
+  status bubble behavior, automatic reminders and the light and dark
+  themes (`Fantastodo.Themes`).
   """
   def preferences_changeset(user, attrs) do
     user
-    |> cast(attrs, [:display_name, :timezone, :status_cycle, :auto_reminder_minutes])
+    |> cast(attrs, [
+      :display_name,
+      :timezone,
+      :status_cycle,
+      :auto_reminder_minutes,
+      :light_theme,
+      :dark_theme
+    ])
+    |> validate_inclusion(:light_theme, Fantastodo.Themes.light_ids())
+    |> validate_inclusion(:dark_theme, Fantastodo.Themes.dark_ids())
     |> validate_length(:display_name, max: 80)
     |> validate_number(:auto_reminder_minutes,
       greater_than_or_equal_to: 0,

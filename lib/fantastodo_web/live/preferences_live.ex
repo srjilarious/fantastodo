@@ -8,7 +8,7 @@ defmodule FantastodoWeb.PreferencesLive do
   """
   use FantastodoWeb, :live_view
 
-  alias Fantastodo.{Accounts, Ai, Push}
+  alias Fantastodo.{Accounts, Ai, Push, Themes}
   alias Fantastodo.Accounts.User
   alias Fantastodo.Push.WebPush
 
@@ -90,6 +90,7 @@ defmodule FantastodoWeb.PreferencesLive do
            current_scope: %{scope | user: user},
            form: to_form(Accounts.change_user_preferences(user))
          )
+         |> push_event("theme-pair", %{light: user.light_theme, dark: user.dark_theme})
          |> put_flash(:info, "Settings saved")}
 
       {:error, changeset} ->
@@ -208,6 +209,16 @@ defmodule FantastodoWeb.PreferencesLive do
           label="Automatic reminder when an item gets a due time"
           options={reminder_options()}
         />
+        <Layouts.theme_picker
+          field={@form[:light_theme]}
+          label="Light theme"
+          themes={Themes.light()}
+        />
+        <Layouts.theme_picker field={@form[:dark_theme]} label="Dark theme" themes={Themes.dark()} />
+        <p class="text-sm opacity-70">
+          The sun/moon toggle in the header picks light, dark or your system's setting on each
+          device. The Android app uses the same themes.
+        </p>
         <.button variant="primary" phx-disable-with="Saving…">Save</.button>
       </.form>
 
