@@ -1,10 +1,5 @@
 package com.fantastodo.app.ui
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +35,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -69,7 +65,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -279,27 +277,9 @@ fun QuantityStepper(quantity: Int, onChange: (Int) -> Unit) {
 }
 
 /**
- * Speech to text with the phone's recognizer, offline when it can. Returns
- * a function that starts listening; `onText` gets what was heard.
- */
-@Composable
-fun rememberVoiceInput(onText: (String) -> Unit): (() -> Unit)? {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onText)
-        }
-    }
-    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        putExtra(RecognizerIntent.EXTRA_PROMPT, "What should I remember?")
-    }
-    return { runCatching { launcher.launch(intent) } }
-}
-
-/**
- * The quick-add field with a mic button. `startWithVoice` opens the
- * recognizer right away (the widget's mic).
+ * The quick-add field with a mic button. It wraps onto more lines as it
+ * fills, so a long spoken sentence stays readable; Enter still sends.
+ * `startWithVoice` starts listening right away (the widget's mic).
  */
 @Composable
 fun QuickAddField(
@@ -310,38 +290,72 @@ fun QuickAddField(
     autoFocus: Boolean = true,
     onSort: ((String) -> Unit)? = null,
 ) {
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    // The text before the utterance being heard, so live words replace
+    // themselves as the recognizer revises them instead of piling up.
+    var beforeSpeech by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    val listen = rememberVoiceInput { heard -> text = if (text.isBlank()) heard else "$text $heard" }
+
+    fun joined(head: String, tail: String): String = if (head.isBlank()) tail else "${head.trimEnd()} $tail"
+    fun atEnd(text: String) = TextFieldValue(text, selection = TextRange(text.length))
+
+    val voice = rememberVoiceInput(
+        onPartial = { heard -> field = atEnd(joined(beforeSpeech, heard)) },
+        onFinal = { heard ->
+            beforeSpeech = joined(beforeSpeech, heard)
+            field = atEnd(beforeSpeech)
+        },
+    )
+    fun toggleVoice() {
+        if (!voice.listening) beforeSpeech = field.text
+        voice.toggle()
+    }
 
     LaunchedEffect(Unit) {
-        if (startWithVoice) listen?.invoke() else if (autoFocus) runCatching { focus.requestFocus() }
+        if (startWithVoice) toggleVoice() else if (autoFocus) runCatching { focus.requestFocus() }
     }
 
     fun submit(handler: (String) -> Unit = onAdd) {
-        val trimmed = text.trim()
+        val trimmed = field.text.trim()
         if (trimmed.isNotEmpty()) {
+            voice.cancel()
             handler(trimmed)
-            text = ""
+            field = TextFieldValue("")
+            beforeSpeech = ""
         }
     }
 
     OutlinedTextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        singleLine = true,
+        value = field,
+        onValueChange = { changed ->
+            // Typing while the mic is open stops it, so the two don't fight.
+            if (changed.text != field.text) voice.cancel()
+            field = changed.copy(text = changed.text.replace('\n', ' '))
+        },
+        placeholder = {
+            Text(if (voice.listening) "Listening…" else placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        singleLine = false,
+        maxLines = 6,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { submit() }),
         trailingIcon = {
             Row {
-                if (listen != null) IconButton(onClick = listen) { Icon(Icons.Filled.Mic, "Speak") }
+                IconButton(onClick = { toggleVoice() }) {
+                    if (voice.listening) {
+                        Icon(Icons.Filled.Stop, "Stop listening", tint = MaterialTheme.colorScheme.primary)
+                    } else {
+                        Icon(Icons.Filled.Mic, "Speak")
+                    }
+                }
                 if (onSort != null) {
-                    IconButton(onClick = { submit(onSort) }, enabled = text.isNotBlank()) {
+                    IconButton(onClick = { submit(onSort) }, enabled = field.text.isNotBlank()) {
                         Icon(Icons.Filled.AutoFixHigh, "Add and sort with AI")
                     }
                 }
-                IconButton(onClick = { submit() }, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Add") }
+                IconButton(onClick = { submit() }, enabled = field.text.isNotBlank()) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Add")
+                }
             }
         },
         modifier = modifier.fillMaxWidth().focusRequester(focus),

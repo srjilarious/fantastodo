@@ -5,9 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Voice quick add listens in the app, so it can carry on across pauses. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- The speech recognizer used for voice quick add. -->
+    <!-- The speech recognizer used for voice quick add: the in-app service,
+         and the system dialog as a fallback. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
